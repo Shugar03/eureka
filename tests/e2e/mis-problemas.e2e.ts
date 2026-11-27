@@ -2,13 +2,12 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
-import { answer } from "./helpers.ts";
+import { goTo, answer } from "./helpers.ts";
 
-const nav = (screen: Screen) => screen.getByRole("navigation", "Navegación");
 
 async function openOwn(app: App, screen: Screen) {
   await app.open("/");
-  await nav(screen).getByRole("button", "Práctica").click();
+  await goTo(screen, "Práctica");
   const card = screen.getByRole("region", "Practicar mis problemas");
   await card.getByRole("button", "Traer mis problemas").click();
   return card;

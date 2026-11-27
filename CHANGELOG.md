@@ -4,6 +4,8 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+- **Mesa de estudio:** Inicio más despejado, pestañas para alternar entre la sesión y tus herramientas sin perder el borrador, y plan o diagnóstico a pedido. En pantallas chicas los trabajos abiertos pasan a un selector.
+
 ## [0.11.0] - 2026-11-20
 
 ### Nuevo

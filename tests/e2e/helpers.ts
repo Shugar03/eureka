@@ -14,7 +14,7 @@ export async function startSession(app: App, screen: Screen, goal = GOAL, query 
 }
 
 /** The one question waiting for an answer. */
-export const pending = (screen: Screen) => screen.getByTestId("question-pending");
+export const pending = (screen: Screen) => screen.getByRole("main").getByRole("region", "Pregunta pendiente");
 
 export async function answer(
   screen: Screen,
@@ -54,13 +54,23 @@ export async function pick(question: ReturnType<Screen["getByRole"]>, option: Re
   } else await question.getByRole("radio", option).first().check();
 }
 
-/**
- * Goes to a screen of the sidebar. Grafo, Acompañamiento, Código and Idiomas live in the «Más» group,
- * which is collapsed until opened (or until one of its screens is the current one).
- */
-export async function goTo(screen: Screen, label: "Grafo" | "Acompañamiento" | "Código" | "Idiomas") {
+/** Navigate the real desktop rail, including the grouped tool indexes. */
+export async function goTo(screen: Screen, label: string) {
   const nav = screen.getByRole("navigation", "Navegación");
-  const item = nav.getByRole("button", label);
-  if (!(await item.isVisible())) await nav.getByText("Más").click();
-  await item.click({ timeout: 30_000 });
+  const group = ["Grafo", "Acompañamiento", "Mi progreso", "Mi cursada", "Agenda", "Clases"].includes(label) ? "Más"
+    : ["Mis rutas", "Práctica", "Exámenes", "Tarjetas", "Idiomas"].includes(label) ? "Estudiar" : null;
+  if (group) await nav.getByRole("button", group).click();
+  await (group ? screen.getByRole("main") : nav).getByRole("button", group ? new RegExp(`^${label}`) : label === "Nueva sesión" ? "Inicio" : label).click();
+  // A workspace tab can still be inside the last deck or exam. These flows
+  // request the tool's index, rather than resuming the current exercise.
+  if (label === "Tarjetas" || label === "Exámenes" || label === "Práctica") {
+    const index = screen.getByRole("button", `Volver a ${label}`);
+    if (await index.isVisible()) await index.first().click();
+  }
+}
+
+export async function showContext(screen: Screen, section: "Plan" | "Diagnóstico" = "Plan") {
+  const open = screen.getByRole("button", "Ver plan");
+  if (await open.isVisible()) await open.click();
+  await screen.getByRole("complementary").getByRole("button", section).click();
 }

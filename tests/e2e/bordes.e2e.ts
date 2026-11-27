@@ -1,7 +1,7 @@
 // features/bordes.feature — edge cases.
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { answer, pending, startSession } from "./helpers.ts";
+import { showContext, answer, pending, startSession } from "./helpers.ts";
 
 const palette = (screen: import("e2e").Screen) => screen.getByRole("dialog", "Paleta de comandos");
 
@@ -64,19 +64,22 @@ test("AC-15 la paleta abre sesiones por nombre", async ({ app, screen }) => {
 test("AC-16 dos sesiones son independientes", async ({ app, screen }) => {
   await startSession(app, screen);
   await answer(screen, { text: "sube 2", confidence: 4 });
+  await showContext(screen, "Diagnóstico");
   await expect(screen.getByTestId("findings")).toContainText("Pendiente");
 
   await screen.getByRole("button", "Nueva sesión").click();
   await screen.getByLabel("Mensaje").fill("quiero entender otro tema");
   await screen.getByRole("button", "Enviar").click();
   await expect(pending(screen)).toContainText("pendiente 2", { timeout: 10_000 });
+  await showContext(screen, "Diagnóstico");
   await expect(screen.getByText("Todavía no hay hallazgos.")).toBeVisible();
 
-  const nav = screen.getByRole("navigation", "Navegación");
-  await nav.getByRole("button", "qué es una derivada").click();
+  const nav = screen.getByRole("navigation", "Trabajos abiertos");
+  await nav.getByRole("button", "Trabajo: qué es una derivada").click();
+  await showContext(screen, "Diagnóstico");
   await expect(screen.getByTestId("findings")).toContainText("Pendiente");
-  await expect(nav.getByRole("button", "qué es una derivada")).toHaveAttribute("aria-current", "page");
-  await expect(nav.getByRole("button", "otro tema")).not.toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("button", "Trabajo: qué es una derivada")).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("button", "Trabajo: otro tema")).not.toHaveAttribute("aria-current", "page");
 });
 
 test("AC-02 cambiar de opción antes de responder", async ({ app, screen }) => {

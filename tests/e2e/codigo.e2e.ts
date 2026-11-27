@@ -125,8 +125,8 @@ test("AC-58 revisar mi código como un senior", async ({ app, screen }) => {
 
 test("AC-61 ruta de programación: módulos, sesión por tema y ejercicios que cuentan", async ({ app, screen }) => {
   await app.open("/");
-  const nav = screen.getByRole("navigation", "Navegación");
-  await nav.getByRole("button", "Exámenes").click({ timeout: 30_000 });
+
+  await goTo(screen, "Exámenes");
   await screen.getByRole("radio", "Lenguaje de programación").click();
   await screen.getByRole("radiogroup", "Lenguaje de la ruta").getByRole("radio", "Rust").click();
   await screen.getByLabel("Nivel de partida").selectOption("medio");
@@ -144,7 +144,7 @@ test("AC-61 ruta de programación: módulos, sesión por tema y ejercicios que c
   await screen.getByRole("button", "Probar").click();
   await expect(screen.getByTestId("test-verdict")).toHaveText("¡Pasó todas las pruebas!");
 
-  await nav.getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await expect(screen.getByRole("region", "Exámenes")).toContainText("Programación · 3 módulos");
   await screen.getByRole("button", /^Ruta de Rust/).click();
   await expect(screen.getByRole("article", "Fundamentos")).toContainText("1 ejercicio aprobado", { timeout: 10_000 });

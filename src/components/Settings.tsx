@@ -604,9 +604,15 @@ function PromptsTab() {
     });
 
   useEffect(() => {
-    load().catch((e) => setStatus(errorText(e)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (prompts.length) return; // Resuming this work must not replace a draft.
+    let active = true;
+    api.listPrompts().then(ps => {
+      if (!active) return;
+      setPrompts(ps);
+      setDraft(ps.find(p => p.name === selected)?.content ?? "");
+    }).catch(e => { if (active) setStatus(errorText(e)); });
+    return () => { active = false; };
+  }, [prompts.length, selected]);
 
   const current = prompts.find((p) => p.name === selected);
   const pick = (name: string) => {
@@ -626,7 +632,7 @@ function PromptsTab() {
         ))}
       </nav>
       <div className="prompt-editor">
-        <textarea value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Contenido del prompt" spellCheck={false} />
+        <textarea disabled={!current} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Contenido del prompt" spellCheck={false} />
         <div className="row-end">
           {status && <span className="muted" role="status">{status}</span>}
           {current?.overridden && (
@@ -643,7 +649,7 @@ function PromptsTab() {
           )}
           <button
             className="btn primary"
-            disabled={draft === current?.content}
+            disabled={!current || draft === current.content}
             onClick={async () => {
               await api.savePrompt(selected, draft);
               await load();

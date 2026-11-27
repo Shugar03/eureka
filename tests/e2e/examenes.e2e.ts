@@ -2,15 +2,14 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
-import { pending, pick } from "./helpers.ts";
+import { goTo, pending, pick } from "./helpers.ts";
 import { SAMPLE_GUIDE } from "../../src/e2e/examScript.ts";
 
 const NAME = "AWS Certified Cloud Practitioner";
-const nav = (screen: Screen) => screen.getByRole("navigation", "Navegación");
 
 async function createExam(app: App, screen: Screen, guide = SAMPLE_GUIDE, path = "/") {
   await app.open(path);
-  await nav(screen).getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await screen.getByLabel("Nombre del examen").fill(NAME);
   await screen.getByLabel("Guía oficial del examen").fill(guide);
   await screen.getByRole("button", "Armar ruta de estudio").click();
@@ -39,12 +38,12 @@ test("AC-33 AC-34 estudiar un tema abre una sesión vinculada y se retoma", asyn
   await expect(pending(screen)).toBeVisible({ timeout: 10_000 });
   await expect(screen.getByRole("heading", topic)).toBeVisible();
 
-  await nav(screen).getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await screen.getByRole("button", new RegExp(`^${NAME}`)).click();
   await expect(screen.getByRole("article", "Seguridad y cumplimiento")).toContainText("En curso");
   await screen.getByRole("button", `Continuar ${topic}`).click();
   await expect(pending(screen)).toBeVisible({ timeout: 10_000 });
-  await expect(nav(screen).getByRole("button", topic)).toHaveCount(1);
+  await expect(screen.getByRole("navigation", "Trabajos abiertos").getByRole("button", `Trabajo: ${topic}`)).toHaveCount(1);
 });
 
 test("AC-35 AC-36 simulacro corregido sin modelo, con el dominio más flojo", async ({ app, screen }) => {
@@ -90,7 +89,7 @@ test("NF-15 una guía sin dominios reconocibles no crea un examen", async ({ app
 
 test("AC-37 importar la guía desde un PDF", async ({ app, screen, browser }) => {
   await app.open("/");
-  await nav(screen).getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await browser.locator('input[type="file"]').setInputFiles("tests/fixtures/guia-examen.pdf");
   const guide = screen.getByLabel("Guía oficial del examen");
   await expect(guide).toHaveValue(/Dominio 2: Innovación con datos e IA \(40%\)/, { timeout: 15_000 });
@@ -108,7 +107,7 @@ test("AC-37 importar la guía desde un PDF", async ({ app, screen, browser }) =>
 
 test("AC-38 buscar la guía oficial en la web por el nombre del examen", async ({ app, screen }) => {
   await app.open("/");
-  await nav(screen).getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await expect(screen.getByRole("button", "Buscar la guía en la web")).toBeDisabled();
   await screen.getByLabel("Nombre del examen").fill(NAME);
   await screen.getByRole("button", "Buscar la guía en la web").click();
@@ -122,7 +121,7 @@ test("AC-38 buscar la guía oficial en la web por el nombre del examen", async (
 
 test("AC-38 sin búsqueda configurada lo explica y no toca la guía", async ({ app, screen }) => {
   await app.open("/?noSearch");
-  await nav(screen).getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await screen.getByLabel("Guía oficial del examen").fill("mi borrador");
   await screen.getByLabel("Nombre del examen").fill(NAME);
   await screen.getByRole("button", "Buscar la guía en la web").click();
@@ -384,7 +383,7 @@ test("AC-46 verificación por un segundo modelo y reporte de preguntas mal hecha
 
 test("AC-63 leer la guía desde una foto o un PDF escaneado, con visión", async ({ app, screen, browser }) => {
   await app.open("/");
-  await nav(screen).getByRole("button", "Exámenes").click({ timeout: 30_000 });
+  await goTo(screen, "Exámenes");
   const guide = screen.getByLabel("Guía oficial del examen");
   await browser.locator('input[aria-label="Cargar la guía desde un archivo"]').setInputFiles("tests/fixtures/foto-guia.png");
   await expect(guide).toHaveValue(/Dominio 2: Seguridad y cumplimiento \(30%\)/, { timeout: 15_000 });
@@ -395,7 +394,7 @@ test("AC-63 leer la guía desde una foto o un PDF escaneado, con visión", async
   await expect(screen.getByRole("status")).toContainText("Leí guia-escaneada.pdf con el modelo", { timeout: 15_000 });
   await expect(guide).toHaveValue(/Dominio 1: Conceptos de la nube/);
 
-  await nav(screen).getByRole("button", "Tarjetas").click();
+  await goTo(screen, "Tarjetas");
   await screen.getByRole("radio", "De mis apuntes").click();
   await browser.locator('input[aria-label="Fotos de apuntes"]').setInputFiles("tests/fixtures/foto-guia.png");
   await expect(screen.getByLabel("Apuntes")).toHaveValue(/Mitocondria: produce la energía/, { timeout: 15_000 });

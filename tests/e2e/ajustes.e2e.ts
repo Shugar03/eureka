@@ -1,4 +1,5 @@
 // features/ajustes.feature — AC-09, AC-10, AC-11, AC-12, AC-186
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
@@ -100,7 +101,7 @@ test("NF-21 el tamaño de contexto del profesor se guarda", async ({ app, screen
   await ctx.fill("200");
   await screen.getByRole("button", "Guardar").first().click();
   await expect(screen.getByText("Guardado.")).toBeVisible();
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Nueva sesión").click();
+  await goTo(screen, "Nueva sesión");
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
   await expect(screen.getByLabel("Contexto de Profesor (miles de tokens)")).toHaveValue("200");

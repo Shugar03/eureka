@@ -20,7 +20,6 @@ const MAX_NUDGES = 3;
 
 export function PracticeScreen({ initialId, onOpenGraph }: Props) {
   const [openId, setOpenId] = useState<string | null>(initialId);
-  useEffect(() => setOpenId(initialId), [initialId]);
   return openId ? <PracticeRunner id={openId} onBack={() => setOpenId(null)} /> : <PracticeHome onOpen={setOpenId} onOpenGraph={onOpenGraph} />;
 }
 

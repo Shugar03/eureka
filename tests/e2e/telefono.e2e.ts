@@ -107,12 +107,14 @@ test("teléfono: chatear desde el inicio", async ({ app, screen, browser }) => {
   await screen.getByLabel("Mensaje").fill("Quiero entender qué es una derivada");
   await screen.getByRole("button", "Enviar").click();
   await expect(screen.getByTestId("question-pending")).toBeVisible({ timeout: 10_000 });
-  await expect(screen.getByRole("button", "Enviar")).toBeVisible();
+  await expect(screen.getByRole("button", "Hacer una consulta")).toBeVisible();
   await fitsWidth(b, "Sesión (chat)");
-  // With the plan drawn and teaching started, the side panel goes below the chat.
   await finishProbe(screen);
+  await screen.getByRole("button", "Ver plan").click();
   await expect(screen.getByTestId("plan-tree")).toBeVisible();
-  await fitsWidth(b, "Sesión (enseñando)");
+  await fitsWidth(b, "Plan a pantalla completa");
+  await screen.getByRole("button", "Cerrar panel").click();
+  await expect(screen.getByRole("region", "Pregunta pendiente")).toBeVisible();
 });
 
 test("teléfono: con datos, Mi cursada y un mazo tampoco se pasan del ancho", async ({ app, screen, browser }) => {

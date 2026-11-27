@@ -7,6 +7,7 @@ import { isoWeekday, monday, slotsOn, studyPlan, type AgendaSlot } from "../lib/
 import { usePomodoro } from "./pomodoro/PomodoroContext";
 
 interface Props {
+  compact?: boolean;
   sessions: SessionSummary[];
   onOpenSession: (id: string) => void;
   onOpenExam: (id: string) => void;
@@ -23,7 +24,7 @@ interface ExamToday {
 const KIND_LABEL = { class: "Clase", study: "Estudio" } as const;
 
 /** AC-56: everything due today, from every screen, in one place. */
-export function TodayPanel({ sessions, onOpenSession, onOpenExam, onOpenDeck, onOpenAgenda }: Props) {
+export function TodayPanel({ compact, sessions, onOpenSession, onOpenExam, onOpenDeck, onOpenAgenda }: Props) {
   const p = usePomodoro();
   const today = localDate(new Date());
   const [decks, setDecks] = useState<DeckSummary[]>([]);
@@ -66,6 +67,12 @@ export function TodayPanel({ sessions, onOpenSession, onOpenExam, onOpenDeck, on
   };
   const empty = !cards.length && !exams.length && !slots.length;
   if (empty && !error) return null;
+  if (compact) return <div className="desk-today" aria-label="Resumen de hoy">
+    {slots.length > 0 && <button onClick={onOpenAgenda}>{slots[0].start} · {slots[0].name}</button>}
+    {cards.length > 0 && <button onClick={() => onOpenDeck(cards[0].d.id)}>{totalCards} tarjetas para repasar</button>}
+    {exams.length > 0 && <button onClick={() => onOpenExam(exams[0].exam.id)}>{exams[0].exam.name}{exams[0].days != null && ` · ${exams[0].days} d`}</button>}
+    {error && <span role="alert">{error}</span>}
+  </div>;
 
   return (
     <section className="card today" aria-label="Hoy">

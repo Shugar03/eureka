@@ -1,4 +1,5 @@
 // features/mi-espacio.feature — AC-78, AC-79, AC-80, AC-81 (web, scripted backend).
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
@@ -9,7 +10,8 @@ const accent = (browser: Browser) => browser.evaluate(() => getComputedStyle(doc
 
 async function openSpace(app: App, screen: Screen) {
   await app.open("/");
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi espacio Personalizar").click({ timeout: 30_000 });
+  await goTo(screen, "Ajustes");
+  await screen.getByRole("tab", "Mi espacio").click();
   await expect(screen.getByRole("heading", "Fondo de pantalla")).toBeVisible();
 }
 
@@ -54,7 +56,8 @@ test("AC-81 el nombre, el fondo y el color se recuerdan y saludan", async ({ app
   await screen.getByRole("radio", "Tema claro").click();
   await app.open("/");
   await expect(screen.getByText(/^Buen(os días|as tardes|as noches), Ana$/)).toBeVisible({ timeout: 30_000 });
-  await expect(screen.getByRole("navigation", "Navegación").getByRole("button", "Ana Personalizar")).toBeVisible();
+  await openSpace(app, screen);
+  await expect(screen.getByLabel("Tu nombre")).toHaveValue("Ana");
   const wall = await browser.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--wallpaper"), null);
   expect(wall).toContain("data:image/svg+xml");
 });

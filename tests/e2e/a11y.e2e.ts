@@ -88,7 +88,7 @@ for (const theme of ["Tema oscuro", "Tema claro"] as const) {
   test(`a11y mi progreso con caminos (${theme})`, async ({ app, screen, browser }) => {
     await app.open("/?progress");
     await setTheme(screen, theme);
-    await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi progreso").click({ timeout: 30_000 });
+    await goTo(screen, "Mi progreso");
     await expect(screen.getByRole("list", "Ideas de Gradientes en Machine Learning")).toBeVisible();
     await audit(browser, `mi progreso › coach, números y caminos, ${theme}`);
   });
@@ -96,7 +96,7 @@ for (const theme of ["Tema oscuro", "Tema claro"] as const) {
   test(`a11y lo que Eureka sabe de vos (${theme})`, async ({ app, screen, browser }) => {
     await app.open("/?withProfile&withMemory");
     await setTheme(screen, theme);
-    await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi progreso").click({ timeout: 30_000 });
+    await goTo(screen, "Mi progreso");
     await screen.getByText("Corregir lo que Eureka anotó").click();
     const me = screen.getByRole("region", "Lo que Eureka sabe de vos");
     await expect(me.getByRole("list", "Le cuesta")).toBeVisible();
@@ -129,9 +129,10 @@ for (const theme of ["Tema oscuro", "Tema claro"] as const) {
   test(`a11y panel de hoy con racha, clases y notas (${theme})`, async ({ app, screen, browser }) => {
     await app.open("/?panel&streak");
     await setTheme(screen, theme);
+    await screen.getByRole("button", /Tu día/).click();
     await expect(screen.getByRole("region", "Tu día")).toContainText("7,5", { timeout: 30_000 });
     await audit(browser, `panel de hoy, ${theme}`);
-    await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi cursada").click();
+    await goTo(screen, "Mi cursada");
     await expect(screen.getByRole("region", "Feriados y días sin clases")).toBeVisible();
     await audit(browser, `mi cursada con días sin clases, ${theme}`);
     // AC-146..148: a recorded class with its notes (silent fake microphone, short parts).
@@ -147,7 +148,7 @@ for (const theme of ["Tema oscuro", "Tema claro"] as const) {
       (window as unknown as { __eurekaSegmentMs: number }).__eurekaSegmentMs = 1500;
       return null;
     }, null);
-    await screen.getByRole("navigation", "Navegación").getByRole("button", "Clases").click();
+    await goTo(screen, "Clases");
     await screen.getByRole("button", "Empezar a grabar").click();
     await expect(screen.getByTestId("class-progress")).toContainText("2 partes", { timeout: 20_000 });
     await audit(browser, `clase en curso, ${theme}`);
@@ -182,14 +183,13 @@ test("a11y grafo, práctica y visuales (Fases 2-4)", async ({ app, screen, brows
   await expect(screen.getByRole("region", "Investigación")).toContainText("velocidad", { timeout: 10_000 });
   await audit(browser, "aviso del grafo e investigación con fuentes");
 
-  const nav = screen.getByRole("navigation", "Navegación");
   await goTo(screen, "Grafo");
   await screen.getByTestId("graph-node").first().click();
   await audit(browser, "grafo con detalle");
   await screen.getByRole("button", "Importar notas").click();
   await audit(browser, "importar notas");
 
-  await nav.getByRole("button", "Práctica").click();
+  await goTo(screen, "Práctica");
   await audit(browser, "nueva práctica");
   await screen.getByRole("checkbox").first().check();
   await screen.getByRole("button", /^Generar/).click();
@@ -204,7 +204,7 @@ test("a11y grafo, práctica y visuales (Fases 2-4)", async ({ app, screen, brows
 test("a11y exámenes: ruta de estudio y simulacro (Fase 5)", async ({ app, screen, browser }) => {
   const { SAMPLE_GUIDE } = await import("../../src/e2e/examScript.ts");
   await app.open("/");
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await audit(browser, "nuevo examen");
   await screen.getByLabel("Nombre del examen").fill("AWS Certified Cloud Practitioner");
   await screen.getByLabel("Guía oficial del examen").fill(SAMPLE_GUIDE);
@@ -236,13 +236,16 @@ test("a11y exámenes: ruta de estudio y simulacro (Fase 5)", async ({ app, scree
 });
 
 test("a11y herramientas de estudio y programación (Fases 6-7)", async ({ app, screen, browser }) => {
-  const nav = screen.getByRole("navigation", "Navegación");
+
   await app.open("/");
+  await screen.getByRole("button", /Tu día/).click();
   await expect(screen.getByRole("region", "Tiempo de estudio")).toBeVisible({ timeout: 30_000 });
+  await screen.getByRole("button", /^Abrir Pomodoro/).click();
   await screen.getByRole("region", "Pomodoro").getByRole("button", "Ajustes del pomodoro").click();
   await audit(browser, "inicio con tiempo de estudio y pomodoro abierto");
+  await screen.getByRole("button", "Cerrar").click();
 
-  await nav.getByRole("button", "Tarjetas").click();
+  await goTo(screen, "Tarjetas");
   await screen.getByLabel("Nombre del mazo").fill("Repaso");
   await screen.getByRole("radio", "De mis apuntes").click();
   await screen.getByLabel("Apuntes").fill("- S3: objetos\n- EC2: cómputo");
@@ -250,11 +253,11 @@ test("a11y herramientas de estudio y programación (Fases 6-7)", async ({ app, s
   await screen.getByRole("button", "Generar mazo").click();
   await expect(screen.getByRole("region", "Tarjetas del mazo")).toBeVisible({ timeout: 10_000 });
   await audit(browser, "mazo");
-  await screen.getByRole("button", /^Estudiar/).click();
+  await screen.getByRole("main").getByRole("button", /^Estudiar/).click();
   await screen.getByRole("button", "Mostrar respuesta").click();
   await audit(browser, "estudiar tarjeta");
 
-  await nav.getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await screen.getByRole("radio", "Materia").click();
   await screen.getByLabel("Nombre del examen").fill("Física I");
   await screen.getByLabel("Guía oficial del examen").fill("Unidad 1: Cinemática\n- Movimiento rectilíneo\nUnidad 2: Dinámica\n- Leyes de Newton");
@@ -266,7 +269,7 @@ test("a11y herramientas de estudio y programación (Fases 6-7)", async ({ app, s
   await expect(screen.getByTestId("plan-today")).toBeVisible({ timeout: 10_000 });
   await audit(browser, "materia con plan y horario");
 
-  await nav.getByRole("button", "Agenda").click();
+  await goTo(screen, "Agenda");
   await expect(screen.getByRole("region", "Semana")).toBeVisible({ timeout: 10_000 });
   await audit(browser, "agenda");
 
@@ -367,9 +370,11 @@ test("citas: bienvenida, tarjeta del inicio y sección en Mi espacio", async ({ 
     await audit(browser, `citas › bienvenida, ${theme === "Tema oscuro" ? "tema guardado" : "antes de cambiar"}`);
     await splash.getByRole("button", "Entrar").click();
     await setTheme(screen, theme);
+    await screen.getByRole("button", /Tu día/).click();
     await screen.getByRole("figure", "Cita").getByRole("button", /favoritas?$/).click();
     await audit(browser, `citas › tarjeta del inicio, ${theme}`);
-    await screen.getByRole("navigation", "Navegación").getByRole("button", /Personalizar/).click();
+    await goTo(screen, "Ajustes");
+    await screen.getByRole("tab", "Mi espacio").click();
     await expect(screen.getByRole("region", "Citas")).toBeVisible();
     await audit(browser, `citas › Mi espacio, ${theme}`);
   }
@@ -387,7 +392,7 @@ test("a11y compartir mazos y la malla de la carrera (AC-152…157)", async ({ ap
     await expect(screen.getByRole("status").filter({ hasText: "Listo para mandar" })).toBeVisible();
     await audit(browser, `mazo compartido, ${theme}`);
 
-    await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi cursada").click();
+    await goTo(screen, "Mi cursada");
     await screen.getByRole("tab", "Mi carrera").click();
     // The scripted backend starts empty on every page load.
     await screen.getByRole("button", "Cargar mi plan de estudios").click();
@@ -420,7 +425,7 @@ test("a11y una sola clave y propuestas editables del chat (AC-158…165)", async
     await screen.getByRole("button", "Enviar").click();
     await expect(screen.getByRole("region", "Mazo «Verbos irregulares»")).toBeVisible({ timeout: 30_000 });
     await audit(browser, `mazo propuesto, ${theme}`);
-    await screen.getByRole("navigation", "Navegación").getByRole("button", "Nueva sesión").click();
+    await goTo(screen, "Nueva sesión");
     await screen.getByLabel("Mensaje").fill("quiero rendir una certificación");
     await screen.getByRole("button", "Enviar").click();
     await screen.getByRole("button", "Corregir").click({ timeout: 30_000 });
@@ -432,7 +437,7 @@ test("a11y mis propios problemas y el grafo por profundidad (AC-170, AC-173)", a
   for (const theme of ["Tema oscuro", "Tema claro"] as const) {
     await app.open("/");
     await setTheme(screen, theme);
-    await screen.getByRole("navigation", "Navegación").getByRole("button", "Práctica").click();
+    await goTo(screen, "Práctica");
     const card = screen.getByRole("region", "Practicar mis problemas");
     await card.getByRole("button", "Traer mis problemas").click();
     await card.getByLabel("Tus ejercicios").fill("1) Un auto va a 20 m/s durante 3 s. ¿Cuánto recorre? Rta: 60 m\n2) ¿Y en $t = 5$ s?");

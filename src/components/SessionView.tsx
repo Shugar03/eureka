@@ -27,6 +27,8 @@ import { FolderPlanCard } from "./folders/FolderPlanCard";
 import { ClassDoneCard, RouteStrip, useRouteOf } from "./routes/RouteInSession";
 
 interface Props {
+  desk?: boolean;
+  active?: boolean;
   id: string;
   onBack: () => void;
   onOpenSettings: () => void;
@@ -58,11 +60,27 @@ const REEXTRACT_AFTER = 4;
 /** Closer than this to the bottom counts as being at the end (AC-211). */
 const AT_END_PX = 80;
 
-export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph, onOpenCode, onOpenScreen, onOpenExam, onOpenDeck, onOpenPractice, onUiCommand, uiSnapshot, onOpenRoute, onOpenSession }: Props) {
+export function SessionView({ desk = false, active = true, id, onBack, onOpenSettings, onChanged, onOpenGraph, onOpenCode, onOpenScreen, onOpenExam, onOpenDeck, onOpenPractice, onUiCommand, uiSnapshot, onOpenRoute, onOpenSession }: Props) {
   const [session, setSession] = useState<Session | null>(null);
   // The demo open in the right-hand panel (it takes the plan's place while it is open).
   const [pane, setPane] = useState<{ key: string; title: string; html: string } | null>(null);
   const [paneWidth, setPaneWidth] = usePaneWidth();
+  const [context, setContext] = useState<"plan" | "diagnosis" | null>(null);
+  const [consult, setConsult] = useState(false);
+  const trigger = useRef<HTMLElement | null>(null);
+  const closePanel = useCallback(() => {
+    setPane(null);
+    setContext(null);
+    requestAnimationFrame(() => trigger.current?.focus());
+  }, []);
+  useEffect(() => {
+    if (!active || !desk || (!context && !pane)) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector('[role="dialog"], dialog[open], .demo-pane.is-max')) closePanel();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [active, desk, context, pane, closePanel]);
   const [streaming, setStreaming] = useState("");
   const [busy, setBusy] = useState(false);
   const [activity, setActivity] = useState("");
@@ -111,9 +129,10 @@ export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph
   // AC-170: "Ver dónde apareció" from the graph. Taken once (a second StrictMode run gets nothing).
   const [focusIdea, setFocusIdea] = useState<string | null>(null);
   useEffect(() => {
+    if (!active) return;
     const idea = takeFocus(id);
     if (idea) setFocusIdea(idea);
-  }, [id]);
+  }, [active, id]);
 
   useEffect(() => {
     let alive = true;
@@ -156,12 +175,12 @@ export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph
   // AC-169: research runs in the background; while one is out, look for its result.
   const researching = items.some((it) => it.kind === "research" && !!it.result?.pending);
   useEffect(() => {
-    if (!researching || busy) return;
+    if (!active || !researching || busy) return;
     const t = window.setInterval(() => {
       api.getSession(id).then(setSession).catch(() => {});
     }, 2000);
     return () => window.clearInterval(t);
-  }, [researching, busy, id]);
+  }, [active, researching, busy, id]);
   // AC-166: while being taught, a place to think while reading the latest explanation.
   const [reading, setReading] = useState("");
   const lastExplanation = useMemo(() => [...items].reverse().find((it) => it.kind === "assistant")?.key ?? null, [items]);
@@ -223,8 +242,8 @@ export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph
   };
   useEffect(() => {
     const el = transcript.current;
-    if (el && stick.current) el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
-  }, [items.length, streaming]);
+    if (active && el && stick.current) el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+  }, [active, items.length, streaming]);
   // The person sent or answered something: they want to see what comes.
   useEffect(() => {
     if (busy) toEnd();
@@ -256,9 +275,16 @@ export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph
   const canRetry = !busy && needsAgent(session);
   // AC-89: a conversation with no goal yet is just a chat; the plan and diagnosis appear once the method starts.
   const chatOnly = session.phase === "chat";
+  const demo = pane ?? [...items].reverse().find(item => item.kind === "demo");
+  const panelNav = desk && !chatOnly && <div className="desk-dock-bar" role="group" aria-label="Contenido del panel">
+    {demo && <button className="btn small" aria-pressed={!!pane} onClick={() => { setContext(null); setPane(demo); }}>Demo</button>}
+    <button className="btn small" aria-pressed={context === "plan"} onClick={() => { setPane(null); setContext("plan"); }}>Plan</button>
+    <button className="btn small" aria-pressed={context === "diagnosis"} onClick={() => { setPane(null); setContext("diagnosis"); }}>Diagnóstico</button>
+    {!pane && <button autoFocus className="btn small ghost" aria-label="Cerrar panel" onClick={closePanel}>×</button>}
+  </div>;
 
   return (
-    <div className={`session ${chatOnly ? "session-chat" : ""} ${pane ? "has-pane" : ""}`} style={pane ? ({ "--pane-w": `${paneWidth}px` } as React.CSSProperties) : undefined}>
+    <div data-work-busy={busy || extracting} className={`session ${chatOnly ? "session-chat" : ""} ${pane ? "has-pane" : ""} ${desk && !pane && !context ? "desk-reading" : ""} ${desk && context ? "desk-context-open" : ""}`} style={pane ? ({ "--pane-w": `${paneWidth}px` } as React.CSSProperties) : undefined}>
       <div className="chat">
         <header className="chat-head">
           <button className="crumb" onClick={onBack} aria-label="Volver a Sesiones">
@@ -271,6 +297,10 @@ export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph
             {session.title}
           </h1>
           <span className={`pill phase-${session.phase}`}>{PHASES.find((p) => p.id === session.phase)?.label ?? "Charla"}</span>
+          {desk && !chatOnly && <button className="btn ghost small" aria-expanded={!!context} onClick={e => {
+            if (context) closePanel();
+            else { trigger.current = e.currentTarget; setPane(null); setContext("plan"); }
+          }}>{context ? "Ocultar plan" : "Ver plan"}</button>}
           {canSaveEarly && (
             <span className="row chat-head-actions">
               {extractError && (
@@ -356,7 +386,11 @@ export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph
               case "diagram":
                 return <Diagram key={it.key} title={it.title} code={it.code} />;
               case "demo":
-                return <DemoFrame key={it.key} title={it.title} html={it.html} opened={pane?.key === it.key} onOpen={() => setPane({ key: it.key, title: it.title, html: it.html })} onClose={() => setPane(null)} />;
+                return <DemoFrame key={it.key} title={it.title} html={it.html} opened={pane?.key === it.key} onOpen={() => {
+                  trigger.current = document.activeElement as HTMLElement;
+                  setContext(null);
+                  setPane({ key: it.key, title: it.title, html: it.html });
+                }} onClose={closePanel} />;
               case "code":
                 return (
                   <figure key={it.key} className="code-card" aria-label={`Código: ${it.title}`}>
@@ -468,8 +502,11 @@ export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph
                 Detener
               </button>
             </div>
+          ) : desk && session.pending_question && !consult ? (
+            <button className="btn ghost" onClick={() => setConsult(true)}>Hacer una consulta</button>
           ) : (
             <>
+            {desk && consult && session.pending_question && <button className="link small" onClick={() => setConsult(false)}>Volver a la pregunta</button>}
             <AttachChips items={attach.items} working={attach.working} error={attach.error} ask={attach.ask} onRemove={attach.remove} />
             <div className="composer-row">
               <textarea
@@ -498,12 +535,16 @@ export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph
         </footer>
       </div>
 
-      {pane && <DemoPane key={pane.key} title={pane.title} html={pane.html} width={paneWidth} onWidth={setPaneWidth} onClose={() => setPane(null)} />}
-      {!chatOnly && !pane && (
+      {pane && <DemoPane key={pane.key} title={pane.title} html={pane.html} width={paneWidth} onWidth={setPaneWidth} onClose={closePanel}>{panelNav}</DemoPane>}
+      {!chatOnly && !pane && (!desk || context) && (
       <aside className="side">
+        {panelNav}
+        {(!desk || context === "plan") && <>
         <PhaseBar phase={session.phase} />
         <h2 className="side-title">Plan</h2>
         <PlanTree plan={session.plan} />
+        </>}
+        {(!desk || context === "diagnosis") && <>
         <h2 className="side-title">Diagnóstico</h2>
         {session.findings.length === 0 ? (
           <p className="muted pad">Todavía no hay hallazgos.</p>
@@ -516,7 +557,7 @@ export function SessionView({ id, onBack, onOpenSettings, onChanged, onOpenGraph
               </li>
             ))}
           </ul>
-        )}
+        )}</>}
       </aside>
       )}
     </div>

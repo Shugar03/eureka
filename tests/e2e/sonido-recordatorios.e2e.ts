@@ -34,8 +34,10 @@ const notes = (browser: Browser) => browser.evaluate(() => (window as unknown as
 test("AC-97 el pomodoro suena al terminar (tic-tac y campanita) y el sonido se puede apagar", async ({ app, screen, browser }) => {
   await app.open("/?fastPomodoro");
   const pomo = screen.getByRole("region", "Pomodoro");
+  await screen.getByRole("button", /Tu día/).click();
   await expect(screen.getByRole("region", "Tiempo de estudio")).toContainText("Usá el pomodoro", { timeout: 30_000 });
   await fakeAudio(browser);
+  await screen.getByRole("button", /^Abrir Pomodoro/).click();
 
   await pomo.getByRole("button", "Ajustes del pomodoro").click();
   await pomo.getByLabel("Foco (min)").fill("1");
@@ -57,6 +59,7 @@ test("AC-97 el pomodoro suena al terminar (tic-tac y campanita) y el sonido se p
 
   // And it is remembered.
   await app.open("/?fastPomodoro");
+  await screen.getByRole("button", /^Abrir Pomodoro/).click();
   await screen.getByRole("region", "Pomodoro").getByRole("button", "Ajustes del pomodoro").click({ timeout: 30_000 });
   await expect(screen.getByRole("region", "Pomodoro").getByLabel("Sonido")).not.toBeChecked();
 });

@@ -15,6 +15,7 @@ import { QuickSetup } from "./QuickSetup";
 import { NextClassCard } from "./routes/NextClassCard";
 
 interface Props {
+  desk?: boolean;
   sessions: SessionSummary[];
   onChanged: () => void;
   onOpen: (id: string) => void;
@@ -42,13 +43,15 @@ const EXAMPLES = [
   "Qué es la entropía en termodinámica",
 ];
 
-export function Home({ sessions, onChanged, onOpen, onOpenSettings, onOpenExam, onOpenDeck, onOpenAgenda, name = "", onGo, onOpenScreen }: Props) {
+export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings, onOpenExam, onOpenDeck, onOpenAgenda, name = "", onGo, onOpenScreen }: Props) {
   const [draft, setDraft] = useState("");
   const attach = useAttachments();
   const box = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [configured, setConfigured] = useState(true);
   const now = new Date();
+  const [dayOpen, showDay] = useState(false);
+  const recent = sessions.filter(s => !s.archived).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
 
   useEffect(() => {
     api
@@ -71,6 +74,7 @@ export function Home({ sessions, onChanged, onOpen, onOpenSettings, onOpenExam, 
     if (!text.trim() || attach.working) return;
     try {
       const s = await api.startChat(text);
+      setDraft("");
       attach.clear();
       onChanged();
       onOpen(s.id);
@@ -81,11 +85,12 @@ export function Home({ sessions, onChanged, onOpen, onOpenSettings, onOpenExam, 
 
   return (
     <div className="home">
+      {desk && <div className="desk-folio"><span>Mesa de estudio</span><span>{now.toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" })}</span></div>}
       <div className="home-body">
       <section className="home-main">
         <span className="eyebrow">{greeting(name)}</span>
         <h1 className="hero">¿Qué querés entender?</h1>
-        <p className="hero-sub">Contame qué querés aprender, preguntame lo que sea o pedime una mano para organizarte.</p>
+        <p className="hero-sub">{desk ? "Traé una pregunta, un ejercicio o ese apunte que todavía no cierra." : "Contame qué querés aprender, preguntame lo que sea o pedime una mano para organizarte."}</p>
         {configured && <NextClassCard onOpenSession={onOpen} />}
 
         {/* AC-158: one key is enough to start; the manual way stays in Ajustes. */}
@@ -148,20 +153,27 @@ export function Home({ sessions, onChanged, onOpen, onOpenSettings, onOpenExam, 
           </div>
         )}
 
+        {desk && recent && <button className="desk-resume" onClick={() => onOpen(recent.id)}>
+          <Icon name="route" /><span><small>Continuar donde dejaste</small><strong>{recent.title}</strong></span><Icon name="arrow" />
+        </button>}
+        {desk && <button className="desk-day-toggle" aria-expanded={dayOpen} onClick={() => showDay(!dayOpen)}><Icon name="calendar" />Tu día<span>{dayOpen ? "Ocultar resumen −" : "Ver resumen +"}</span></button>}
+        {desk && onOpenExam && onOpenDeck && onOpenAgenda && <TodayPanel compact={!dayOpen} sessions={sessions.filter(s => !s.archived)} onOpenSession={onOpen} onOpenExam={onOpenExam} onOpenDeck={onOpenDeck} onOpenAgenda={onOpenAgenda} />}
+        {(!desk || dayOpen) && <>
         {onOpenScreen && <TodayDashboard onOpenScreen={onOpenScreen} onOpenExam={onOpenExam} />}
 
         {onOpenScreen && <TodayPlan onOpenScreen={onOpenScreen} onOpenSession={onOpen} onStartChat={(t) => void start(t)} />}
 
-        {onOpenExam && onOpenDeck && onOpenAgenda && (
+        {!desk && onOpenExam && onOpenDeck && onOpenAgenda && (
           <TodayPanel sessions={sessions.filter((s) => !s.archived)} onOpenSession={onOpen} onOpenExam={onOpenExam} onOpenDeck={onOpenDeck} onOpenAgenda={onOpenAgenda} />
         )}
 
         <StudyStats />
 
-        <SessionList sessions={sessions} onOpen={onOpen} onChanged={onChanged} />
+        {!desk && <SessionList sessions={sessions} onOpen={onOpen} onChanged={onChanged} />}
+        </>}
       </section>
 
-      <aside className="home-aside" aria-label="Para hoy">
+      {(!desk || dayOpen) && <aside className="home-aside" aria-label="Para hoy">
         <h2 className="aside-title">{now.getHours() >= 6 && now.getHours() < 20 ? "Hoy puede ser un gran día" : "Que la calma te acompañe"}</h2>
         <p className="aside-sub">La claridad también es una forma de avanzar.</p>
         <QuoteCard />
@@ -176,7 +188,7 @@ export function Home({ sessions, onChanged, onOpen, onOpenSettings, onOpenExam, 
             </li>
           ))}
         </ul>
-      </aside>
+      </aside>}
       </div>
     </div>
   );

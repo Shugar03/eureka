@@ -19,6 +19,7 @@ Elegí según lo que vengas a hacer. Si algo de acá no coincide con lo que hace
 | [CONTRIBUTING](../CONTRIBUTING.md) | Preparar el entorno, el flujo de trabajo y qué tiene que traer un PR |
 | [spec.md](spec.md) | **Qué** hace el sistema: criterios de aceptación (AC-n) y trazabilidad |
 | [design.md](design.md) | **Cómo** lo hace: arquitectura, loop del agente, datos e IPC |
+| [Mesa de estudio](propuesta-mesa-de-estudio.md) | Navegación, trabajos abiertos y decisiones visuales de Inicio y Sesión |
 | [tasks.md](tasks.md) | El orden de trabajo y lo pendiente |
 | [testing.md](testing.md) | Todas las capas de pruebas y cómo correrlas |
 | [../features/](../features) | Escenarios BDD en español, uno por área |

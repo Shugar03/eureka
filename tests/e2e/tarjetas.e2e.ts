@@ -10,7 +10,7 @@ const nav = (screen: Screen) => screen.getByRole("navigation", "Navegación");
 
 async function openCards(app: App, screen: Screen) {
   await app.open("/");
-  await nav(screen).getByRole("button", "Tarjetas").click();
+  await goTo(screen, "Tarjetas");
 }
 
 test("AC-47 mazo a mano: agregar, editar y borrar tarjetas", async ({ app, screen }) => {
@@ -50,7 +50,7 @@ test("AC-47 generar tarjetas de apuntes y de un examen", async ({ app, screen })
   await expect(list).toContainText("solo los permisos necesarios");
 
   // From an exam: its topics and objectives.
-  await nav(screen).getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await screen.getByLabel("Nombre del examen").fill("AWS Certified Cloud Practitioner");
   await screen.getByLabel("Guía oficial del examen").fill(SAMPLE_GUIDE);
   await screen.getByRole("button", "Armar ruta de estudio").click();
@@ -98,7 +98,7 @@ test("AC-48 estudiar: mostrar, calificar, 'otra vez' vuelve a la fila", async ({
 
 test("AC-57 lo fallado se vuelve tarjeta: simulacros y errores de la consola", async ({ app, screen }) => {
   await app.open("/");
-  await nav(screen).getByRole("button", "Exámenes").click({ timeout: 30_000 });
+  await goTo(screen, "Exámenes");
   await screen.getByLabel("Nombre del examen").fill("AWS Certified Cloud Practitioner");
   await screen.getByLabel("Guía oficial del examen").fill(SAMPLE_GUIDE);
   await screen.getByRole("button", "Armar ruta de estudio").click();
@@ -116,19 +116,19 @@ test("AC-57 lo fallado se vuelve tarjeta: simulacros y errores de la consola", a
   await screen.getByRole("button", "Guardar como tarjeta").click();
   await expect(screen.getByRole("status").filter({ hasText: "ya estaba" })).toBeVisible();
 
-  await nav(screen).getByRole("button", "Tarjetas").click();
+  await goTo(screen, "Tarjetas");
   const decks = screen.getByRole("region", "Mazos");
   await expect(decks).toContainText(/Falladas: AWS Certified Cloud Practitioner.*10 tarjetas/);
   await expect(decks).toContainText(/Errores de Python.*1 tarjetas/);
   await decks.getByRole("button", /^Falladas/).click();
-  await screen.getByRole("button", /^Estudiar/).click();
+  await screen.getByRole("main").getByRole("button", /^Estudiar/).click();
   await screen.getByRole("button", "Mostrar respuesta").click();
   await expect(screen.getByTestId("card-back")).toContainText("Lo correcto es");
 });
 
 test("AC-60 importar y exportar con Anki, y respaldo completo", async ({ app, screen, browser }) => {
   await app.open("/");
-  await nav(screen).getByRole("button", "Tarjetas").click({ timeout: 30_000 });
+  await goTo(screen, "Tarjetas");
   await browser.locator('input[aria-label="Importar un mazo de Anki o compartido"]').setInputFiles("tests/fixtures/anki-export.txt");
   const preview = screen.getByRole("region", "Mazo para importar");
   await preview.getByLabel("Nombre del mazo para importar").fill("Puertos de Anki");

@@ -1,4 +1,5 @@
 // features/bienvenida.feature — AC-92 (web, scripted backend).
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
@@ -27,10 +28,11 @@ test("AC-92 la bienvenida pide lo básico por pasos, saluda por el nombre y no v
 
   await expect(screen.getByRole("dialog", "Bienvenida")).toHaveCount(0);
   await expect(screen.getByText(/^Buen(os días|as tardes|as noches), Emanuel$/)).toBeVisible();
-  await expect(nav(screen).getByRole("button", "Emanuel Personalizar")).toBeVisible();
 
   // The care step was left as suggested: the reminders are on, with the suggested minutes.
   await nav(screen).getByRole("button", "Ajustes").click();
+  await screen.getByRole("tab", "Mi espacio").click();
+  await expect(screen.getByLabel("Tu nombre")).toHaveValue("Emanuel");
   await screen.getByRole("tab", "Avanzado").click(); // the reminders live in the Avanzado tab
   await expect(screen.getByLabel("Avisarme que me pare")).toBeChecked();
   await expect(screen.getByLabel("Minutos para pararme")).toHaveValue("25");
@@ -49,7 +51,8 @@ test("AC-92 se puede omitir todo, y volver a verla desde Mi espacio", async ({ a
   await expect(screen.getByRole("dialog", "Bienvenida")).toHaveCount(0);
   await expect(screen.getByText(/^Buen(os días|as tardes|as noches)$/)).toBeVisible();
 
-  await nav(screen).getByRole("button", "Mi espacio Personalizar").click();
+  await goTo(screen, "Ajustes");
+  await screen.getByRole("tab", "Mi espacio").click();
   await screen.getByLabel("Tu nombre").fill("Jessica");
   await screen.getByRole("radio", /^Ella/).click();
   await screen.getByRole("button", "Volver a ver la bienvenida").click();
