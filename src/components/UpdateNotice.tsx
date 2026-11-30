@@ -161,7 +161,7 @@ function WhatsNewCard({ news, close }: { news: WhatsNew; close: () => void }) {
   useModalFocus(backdrop, done);
   return (
     <div ref={backdrop} className="whats-new-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <section className="whats-new card" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" onKeyDown={(e) => {
+      <section className="whats-new card" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" tabIndex={-1} onKeyDown={(e) => {
         if (e.key === "Escape") close();
         else keepFocusInside(e);
       }}>

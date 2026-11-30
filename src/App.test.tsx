@@ -96,6 +96,8 @@ describe("App shell", () => {
       expect(enter).toHaveFocus();
       await userEvent.keyboard("{Control>}k{/Control}");
       expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).not.toBeInTheDocument();
+      await userEvent.click(within(quote).getByTestId("splash-quote"));
+      expect(quote).toHaveFocus();
       await userEvent.keyboard("{Escape}");
       expect(quote).not.toBeInTheDocument();
       expect(document.querySelector("main")).not.toHaveAttribute("inert");
@@ -144,10 +146,12 @@ describe("App shell", () => {
       expect(done).toHaveFocus();
       await userEvent.keyboard("{Control>}k{/Control}");
       expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).not.toBeInTheDocument();
+      await userEvent.click(within(news).getByRole("heading"));
+      expect(news).toHaveFocus();
       document.addEventListener("keydown", () => flushSync(() => {}), { once: true });
       const atWindow = vi.fn(() => screen.queryByRole("dialog", { name: "Cita del día" }));
       window.addEventListener("keydown", atWindow, { once: true });
-      fireEvent.keyDown(done, { key: "Escape", bubbles: true, cancelable: true });
+      fireEvent.keyDown(news, { key: "Escape", bubbles: true, cancelable: true });
       expect(news).not.toBeInTheDocument();
       const quote = await screen.findByRole("dialog", { name: "Cita del día" });
       expect(atWindow).toHaveBeenCalledOnce();

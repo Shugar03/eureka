@@ -46,7 +46,7 @@ export function QuoteSplash({ deferred }: { deferred: boolean }) {
   if (!open || !ready) return null;
   const q = quoteOfDay(new Date(), prefs.hidden);
   return (
-    <div ref={dialog} className="quote-splash" role="dialog" aria-modal="true" aria-label="Cita del día" onKeyDown={(e) => {
+    <div ref={dialog} className="quote-splash" role="dialog" aria-modal="true" aria-label="Cita del día" tabIndex={-1} onKeyDown={(e) => {
       if (e.key === "Escape") setOpen(false);
       else keepFocusInside(e);
     }}>
