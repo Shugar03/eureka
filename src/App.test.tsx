@@ -90,7 +90,7 @@ describe("App shell", () => {
     history.replaceState(null, "", "?splash");
     localStorage.setItem("la.quotes", JSON.stringify({ splash: true }));
     resetQuotePrefsCache();
-    const { invoke } = (window as Window & { __TAURI_INTERNALS__: { invoke: typeof import("@tauri-apps/api/core").invoke } }).__TAURI_INTERNALS__;
+    const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: typeof import("@tauri-apps/api/core").invoke } }).__TAURI_INTERNALS__;
     const takeNews = vi.fn().mockReturnValueOnce({ version: "0.11.0", from: "0.10.0", notes: "Mejoras." }).mockReturnValue(null);
     mockIPC((cmd, args) => cmd === "update_whats_new"
       ? takeNews()
@@ -128,11 +128,11 @@ describe("App shell", () => {
   it("returns focus to the mobile menu toggle when the palette closes the drawer", async () => {
     render(<App />);
     const menu = screen.getByRole("button", { name: "Abrir menú" });
-    vi.spyOn(menu, "getClientRects").mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    vi.spyOn(menu, "getClientRects").mockReturnValue([new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList);
     await userEvent.click(menu);
     const drawer = screen.getByRole("dialog", { name: "Menú" });
     const search = within(drawer).getByRole("button", { name: "Buscar o ejecutar" });
-    vi.spyOn(search, "getClientRects").mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    vi.spyOn(search, "getClientRects").mockReturnValue([new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList);
     await userEvent.click(search);
     expect(menu).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("combobox", { name: "Buscar comando" })).toHaveFocus();

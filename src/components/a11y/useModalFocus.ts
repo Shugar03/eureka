@@ -2,9 +2,10 @@ import { useLayoutEffect, type KeyboardEvent, type RefObject } from "react";
 
 function restoreFocus(element: Element | null | undefined) {
   if (!(element instanceof HTMLElement) || !element.isConnected ||
+    (element === document.body && !element.hasAttribute("tabindex")) ||
     element.closest("[hidden], [inert]") || element.matches(":disabled") ||
-    (element.tabIndex < 0 && !element.hasAttribute("tabindex")) ||
-    !element.getClientRects().length || getComputedStyle(element).visibility !== "visible") return false;
+    !Array.from(element.getClientRects()).some(({ width, height }) => width > 0 && height > 0) ||
+    getComputedStyle(element).visibility !== "visible") return false;
   element.focus();
   return document.activeElement === element;
 }

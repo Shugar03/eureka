@@ -24,7 +24,7 @@ describe("CommandMenu", () => {
     }
     render(<Harness />);
     const trigger = screen.getByRole("button", { name: "Abrir" });
-    vi.spyOn(trigger, "getClientRects").mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    vi.spyOn(trigger, "getClientRects").mockReturnValue([new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList);
     await userEvent.click(trigger);
     const input = screen.getByRole("combobox");
     expect(trigger).toHaveAttribute("inert");
@@ -39,7 +39,7 @@ describe("CommandMenu", () => {
     expect(trigger).toHaveFocus();
   });
 
-  it.each(["hidden", "inert", "disabled", "no layout", "removed"])("uses the fallback when the opener is %s", async (unavailable) => {
+  it.each(["hidden", "inert", "disabled", "no layout", "zero-size", "removed"])("uses the fallback when the opener is %s", async (unavailable) => {
     function Harness() {
       const [open, setOpen] = useState(false);
       const [opened, setOpened] = useState(false);
@@ -57,9 +57,11 @@ describe("CommandMenu", () => {
     render(<Harness />);
     const trigger = screen.getByRole("button", { name: "Abrir" });
     const fallback = screen.getByRole("button", { name: "Volver" });
-    const rects = [new DOMRect()] as unknown as DOMRectList;
+    const rects = [new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList;
     vi.spyOn(fallback, "getClientRects").mockReturnValue(rects);
-    if (unavailable !== "no layout") vi.spyOn(trigger, "getClientRects").mockReturnValue(rects);
+    if (unavailable !== "no layout") {
+      vi.spyOn(trigger, "getClientRects").mockReturnValue(unavailable === "zero-size" ? [new DOMRect()] as unknown as DOMRectList : rects);
+    }
     await userEvent.click(trigger);
     expect(screen.getByRole("combobox")).toHaveFocus();
     await userEvent.keyboard("{Escape}");
@@ -71,6 +73,36 @@ describe("CommandMenu", () => {
     expect(input).toHaveFocus();
     expect(screen.getByText("Acciones")).toBeInTheDocument();
     expect(screen.getByText("Sesiones")).toBeInTheDocument();
+  });
+
+  it("restores focus to scrollable output without an explicit tabindex", async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return <div onKeyDown={(e) => {
+        if (e.ctrlKey && e.key === "k") setOpen(true);
+      }}>
+        <pre data-testid="output" style={{ maxHeight: 32, overflow: "auto" }}>{"line\n".repeat(10)}</pre>
+        {open && <CommandMenu commands={[]} onClose={() => setOpen(false)} />}
+      </div>;
+    }
+    render(<Harness />);
+    const output = screen.getByTestId("output");
+    vi.spyOn(output, "getClientRects").mockReturnValue([new DOMRect(0, 0, 100, 32)] as unknown as DOMRectList);
+    const focus = output.focus.bind(output);
+    vi.spyOn(output, "focus").mockImplementation(() => {
+      // jsdom doesn't implement Chromium's implicit focusability for scroll containers.
+      output.tabIndex = -1;
+      focus();
+      output.removeAttribute("tabindex");
+    });
+    output.focus();
+    expect(output).toHaveFocus();
+    expect(output).not.toHaveAttribute("tabindex");
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(screen.getByRole("combobox")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(output).toHaveFocus();
+    expect(output).not.toHaveAttribute("tabindex");
   });
 
   it("filters case-insensitively and runs the match with Enter", async () => {
