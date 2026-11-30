@@ -353,8 +353,17 @@ export function QuestionCard({ args, answer, pending, busy, onSubmit, onDraft, t
                   type="button"
                   role="radio"
                   aria-checked={confidence === i + 1}
+                  tabIndex={(confidence ?? 1) === i + 1 ? 0 : -1}
                   className={`conf ${confidence === i + 1 ? "is-selected" : ""}`}
                   onClick={() => setConfidence(confidence === i + 1 && !needsConfidence ? null : i + 1)}
+                  onKeyDown={(e) => {
+                    const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+                    if (!delta) return;
+                    e.preventDefault();
+                    const next = (i + delta + CONFIDENCE.length) % CONFIDENCE.length;
+                    setConfidence(next + 1);
+                    e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+                  }}
                   aria-label={`Confianza ${i + 1}: ${label}`}
                   title={label}
                 >

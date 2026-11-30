@@ -33,10 +33,12 @@ async function addCourse() {
   await userEvent.type(within(form).getByRole("textbox", { name: "Profesor o profesora" }), "Pérez");
   await userEvent.type(within(form).getByRole("textbox", { name: "Aula habitual" }), "Aula 3");
   await userEvent.click(within(form).getByRole("button", { name: "+ Agregar horario" }));
+  expect(within(form).getByLabelText("Día 1")).toHaveFocus();
   await userEvent.selectOptions(within(form).getByLabelText("Día 1"), "Lunes");
   fireEvent.change(timeInput("Desde 1"), { target: { value: "10:00" } });
   fireEvent.change(timeInput("Hasta 1"), { target: { value: "12:00" } });
   await userEvent.click(within(form).getByRole("button", { name: "+ Agregar horario" }));
+  expect(within(form).getByLabelText("Día 2")).toHaveFocus();
   await userEvent.selectOptions(within(form).getByLabelText("Día 2"), "Miércoles");
   fireEvent.change(timeInput("Desde 2"), { target: { value: "10:00" } });
   fireEvent.change(timeInput("Hasta 2"), { target: { value: "12:00" } });

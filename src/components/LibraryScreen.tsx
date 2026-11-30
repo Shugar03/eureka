@@ -35,7 +35,7 @@ export function LibraryScreen({ onOpenSession }: Props) {
   const [book, setBook] = useState<Book | null>(null);
   const [section, setSection] = useState(0);
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<LibraryHit[] | null>(null);
+  const [results, setResults] = useState<{ query: string; hits: LibraryHit[] } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -124,9 +124,10 @@ export function LibraryScreen({ onOpenSession }: Props) {
   };
 
   const search = async () => {
-    if (!query.trim()) return setHits(null);
+    const term = query.trim();
+    if (!term) return setResults(null);
     try {
-      setHits(await libraryApi.search(query, 10));
+      setResults({ query: term, hits: await libraryApi.search(term, 10) });
     } catch (e) {
       setError(errorText(e));
     }
@@ -168,7 +169,7 @@ export function LibraryScreen({ onOpenSession }: Props) {
     try {
       await libraryApi.remove(book.id);
       setBook(null);
-      setHits(null);
+      setResults(null);
       setBooks(await libraryApi.list());
     } catch (e) {
       setError(errorText(e));
@@ -275,18 +276,18 @@ export function LibraryScreen({ onOpenSession }: Props) {
         </aside>
 
         <section className="library-main">
-          {hits ? (
+          {results ? (
             <section className="library-hits" aria-label="Resultados">
               <div className="row-between">
-                <h2>{hits.length ? `Resultados para «${query}»` : `Nada sobre «${query}» en la biblioteca`}</h2>
-                <button className="btn ghost small" onClick={() => setHits(null)}>
+                <h2>{results.hits.length ? `Resultados para «${results.query}»` : `Nada sobre «${results.query}» en la biblioteca`}</h2>
+                <button className="btn ghost small" onClick={() => setResults(null)}>
                   Cerrar resultados
                 </button>
               </div>
               <ul className="library-hit-list">
-                {hits.map((h, i) => (
+                {results.hits.map((h, i) => (
                   <li key={i}>
-                    <button className="library-hit" onClick={() => openBook(h.book_id, h.section_id).then(() => setHits(null))}>
+                    <button className="library-hit" onClick={() => openBook(h.book_id, h.section_id).then(() => setResults(null))}>
                       <span className="library-hit-src">
                         <strong>{h.book_title}</strong> · {h.section}
                         {h.page ? ` · p. ${h.page}` : ""}

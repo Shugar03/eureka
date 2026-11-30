@@ -4,6 +4,24 @@ import userEvent from "@testing-library/user-event";
 import { QuestionCard, formatOf, shuffled } from "./QuestionCard";
 
 describe("QuestionCard", () => {
+  it("uses one Tab stop for confidence and selects and wraps with the arrows", async () => {
+    render(<QuestionCard args={{ question: "q", purpose: "probe" }} answer={null} pending busy={false} onSubmit={() => {}} />);
+    const group = screen.getByRole("radiogroup", { name: "Confianza" });
+    const radios = within(group).getAllByRole("radio");
+    expect(radios.filter((r) => r.tabIndex === 0)).toEqual([radios[0]]);
+    expect(within(group).queryByRole("radio", { checked: true })).not.toBeInTheDocument();
+    radios[0].focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(radios[4]).toHaveFocus();
+    expect(within(group).getByRole("radio", { checked: true })).toBe(radios[4]);
+    expect(radios.filter((r) => r.tabIndex === 0)).toEqual([radios[4]]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(radios[0]).toHaveFocus();
+    expect(within(group).getByRole("radio", { checked: true })).toBe(radios[0]);
+    await userEvent.tab();
+    expect(group).not.toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("requires an answer and a confidence before sending", async () => {
     const onSubmit = vi.fn();
     render(<QuestionCard args={{ question: "¿Por qué?", purpose: "check" }} answer={null} pending busy={false} onSubmit={onSubmit} />);

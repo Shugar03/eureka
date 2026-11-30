@@ -5,6 +5,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { PomodoroProvider } from "./components/pomodoro/PomodoroContext";
+import { resetQuotePrefsCache } from "./components/quotes/useQuotePrefs";
 import { install } from "./e2e/mockBackend";
 
 beforeAll(() => install());
@@ -44,6 +45,31 @@ describe("App (jsdom + fake backend)", () => {
 });
 
 describe("App shell", () => {
+  it("keeps the daily quote modal and does not open the palette behind it", async () => {
+    localStorage.setItem("la.quotes", JSON.stringify({ splash: true }));
+    resetQuotePrefsCache();
+    try {
+      render(<App />);
+      const quote = await screen.findByRole("dialog", { name: "Cita del día" });
+      const enter = within(quote).getByRole("button", { name: "Entrar" });
+      expect(enter).toHaveFocus();
+      expect(document.querySelector("main")).toHaveAttribute("inert");
+      await userEvent.tab({ shift: true });
+      expect(enter).toHaveFocus();
+      await userEvent.tab();
+      expect(enter).toHaveFocus();
+      await userEvent.keyboard("{Control>}k{/Control}");
+      expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      expect(quote).not.toBeInTheDocument();
+      expect(document.querySelector("main")).not.toHaveAttribute("inert");
+    } finally {
+      localStorage.removeItem("la.quotes");
+      sessionStorage.removeItem("la.quoteSplashShown");
+      resetQuotePrefsCache();
+    }
+  });
+
   it("opens the palette with Ctrl+K and runs a command", async () => {
     render(<App />);
     await userEvent.keyboard("{Control>}k{/Control}");

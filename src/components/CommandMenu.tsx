@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { keepFocusInside, useModalFocus } from "./a11y/useModalFocus";
 
 export interface Command {
   id: string;
@@ -11,14 +12,15 @@ export interface Command {
 export function CommandMenu({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const backdrop = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  useModalFocus(backdrop, input);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? commands.filter((c) => c.label.toLowerCase().includes(q)) : commands;
   }, [commands, query]);
 
-  useEffect(() => input.current?.focus(), []);
   // Escape closes even if focus left the input.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -35,8 +37,11 @@ export function CommandMenu({ commands, onClose }: { commands: Command[]; onClos
 
   let lastGroup = "";
   return (
-    <div className="cmd-backdrop" data-testid="cmd-backdrop" onMouseDown={onClose}>
-      <div className="cmd" role="dialog" aria-label="Paleta de comandos" onMouseDown={(e) => {
+    <div ref={backdrop} className="cmd-backdrop" data-testid="cmd-backdrop" onMouseDown={(e) => {
+      e.preventDefault();
+      onClose();
+    }}>
+      <div className="cmd" role="dialog" aria-modal="true" aria-label="Paleta de comandos" onKeyDown={keepFocusInside} onMouseDown={(e) => {
           e.stopPropagation();
           // Keep focus in the input so arrows/Enter/Escape keep working.
           if (e.target !== input.current) e.preventDefault();

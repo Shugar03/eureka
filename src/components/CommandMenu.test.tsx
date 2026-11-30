@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { CommandMenu, type Command } from "./CommandMenu";
 
 const setup = () => {
@@ -16,6 +17,27 @@ const setup = () => {
 };
 
 describe("CommandMenu", () => {
+  it.each(["{Escape}", "click"])("keeps focus inside and restores it after %s", async (close) => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return <><button onClick={() => setOpen(true)}>Abrir</button>{open && <CommandMenu commands={[]} onClose={() => setOpen(false)} />}</>;
+    }
+    render(<Harness />);
+    const trigger = screen.getByRole("button", { name: "Abrir" });
+    await userEvent.click(trigger);
+    const input = screen.getByRole("combobox");
+    expect(trigger).toHaveAttribute("inert");
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+    await userEvent.tab();
+    expect(input).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(input).toHaveFocus();
+    if (close === "click") await userEvent.click(screen.getByTestId("cmd-backdrop"));
+    else await userEvent.keyboard(close);
+    expect(trigger).not.toHaveAttribute("inert");
+    expect(trigger).toHaveFocus();
+  });
+
   it("focuses the input and groups results", () => {
     const { input } = setup();
     expect(input).toHaveFocus();

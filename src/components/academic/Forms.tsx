@@ -73,6 +73,7 @@ export function CourseForm({ course, termId, busy, onSave, onCancel }: { course?
   const [notes, setNotes] = useState(course?.notes ?? "");
   const [color, setColor] = useState<number | null>(course?.color ?? null);
   const [slots, setSlots] = useState<ClassSlot[]>(course?.slots ?? []);
+  const [focusSlot, setFocusSlot] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const patch = (i: number, p: Partial<ClassSlot>) => setSlots((cur) => cur.map((s, j) => (j === i ? { ...s, ...p } : s)));
 
@@ -114,7 +115,16 @@ export function CourseForm({ course, termId, busy, onSave, onCancel }: { course?
         {slots.length === 0 && <p className="muted small">Todavía no cargaste ningún horario.</p>}
         {slots.map((s, i) => (
           <div key={i} className="slot-row" role="group" aria-label={`Horario ${i + 1}`}>
-            <select value={s.weekday} onChange={(e) => patch(i, { weekday: Number(e.target.value) })} aria-label={`Día ${i + 1}`}>
+            <select
+              ref={focusSlot === i ? (node) => {
+                if (!node) return;
+                node.focus();
+                setFocusSlot(null);
+              } : undefined}
+              value={s.weekday}
+              onChange={(e) => patch(i, { weekday: Number(e.target.value) })}
+              aria-label={`Día ${i + 1}`}
+            >
               {WEEKDAYS.map((d, k) => (
                 <option key={d} value={k + 1}>
                   {d}
@@ -136,7 +146,10 @@ export function CourseForm({ course, termId, busy, onSave, onCancel }: { course?
             </button>
           </div>
         ))}
-        <button type="button" className="btn small" onClick={() => setSlots((cur) => [...cur, blankSlot()])}>
+        <button type="button" className="btn small" onClick={() => {
+          setFocusSlot(slots.length);
+          setSlots((cur) => [...cur, blankSlot()]);
+        }}>
           + Agregar horario
         </button>
         {problem && (
