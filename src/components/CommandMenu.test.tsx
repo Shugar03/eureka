@@ -144,6 +144,27 @@ describe("CommandMenu", () => {
     expect(input).toHaveFocus();
   });
 
+  it("reveals and runs the first command after entering a broad filter from the bottom", async () => {
+    const commands = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), label: `Comando ${i}`, group: "Acciones", run: vi.fn(),
+    }));
+    render(<CommandMenu commands={commands} onClose={() => {}} />);
+    const input = screen.getByRole("combobox");
+    const first = screen.getByRole("option", { name: "Comando 0" });
+    const scrollIntoView = vi.fn();
+    Object.assign(first, { scrollIntoView });
+    await userEvent.keyboard("{ArrowDown>11/}");
+    expect(input).toHaveAttribute("aria-activedescendant", "cmd-11");
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    await userEvent.type(input, "c");
+    expect(screen.getAllByRole("option")).toHaveLength(12);
+    expect(input).toHaveAttribute("aria-activedescendant", "cmd-0");
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    expect(input).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(commands[0].run).toHaveBeenCalledOnce();
+  });
+
   it("shows an empty state and Enter does nothing", async () => {
     const { input, runs, onClose } = setup();
     await userEvent.type(input, "zzz{Enter}");

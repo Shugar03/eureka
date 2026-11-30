@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { keepFocusInside, useModalFocus } from "./a11y/useModalFocus";
 
 export interface Command {
@@ -28,7 +28,9 @@ export function CommandMenu({ commands, onClose, fallback }: { commands: Command
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  useEffect(() => setIndex(0), [query]);
+  useLayoutEffect(() => {
+    list.current?.querySelectorAll('[role="option"]')[index]?.scrollIntoView?.({ block: "nearest" });
+  }, [index, results]);
 
   const pick = (c: Command | undefined) => {
     if (!c) return;
@@ -38,9 +40,7 @@ export function CommandMenu({ commands, onClose, fallback }: { commands: Command
 
   const move = (delta: number) => {
     if (!results.length) return;
-    const next = Math.max(0, Math.min(index + delta, results.length - 1));
-    setIndex(next);
-    list.current?.querySelectorAll('[role="option"]')[next]?.scrollIntoView?.({ block: "nearest" });
+    setIndex((i) => Math.max(0, Math.min(i + delta, results.length - 1)));
   };
 
   let lastGroup = "";
@@ -59,7 +59,10 @@ export function CommandMenu({ commands, onClose, fallback }: { commands: Command
           ref={input}
           className="cmd-input"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setIndex(0);
+          }}
           placeholder="Escribí un comando o buscá una sesión…"
           aria-label="Buscar comando"
           role="combobox"
