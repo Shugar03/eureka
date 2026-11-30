@@ -1319,8 +1319,8 @@ fn get_project(state: State<'_, AppState>, id: String) -> CmdResult<project::Pro
 }
 
 #[tauri::command]
-fn save_project(state: State<'_, AppState>, project: project::Project) -> CmdResult<project::Project> {
-    let mut p = project;
+fn save_project(state: State<'_, AppState>, project: project::ProjectInput) -> CmdResult<project::Project> {
+    let mut p = project::Project::from(project);
     if p.id.trim().is_empty() {
         p.id = uuid::Uuid::new_v4().simple().to_string();
     }

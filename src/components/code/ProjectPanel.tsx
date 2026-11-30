@@ -45,7 +45,7 @@ export function ProjectPanel({ lang }: Props) {
   const create = async () => {
     setError(null);
     try {
-      const p = await projectApi.save({ id: "", name: name.trim(), lang, files: template(lang, name), statement: "", hints: [], updated_at: "" });
+      const p = await projectApi.save({ id: "", name: name.trim(), lang, files: template(lang, name), statement: "", hints: [] });
       setName("");
       setProject(p);
       setCurrent(0);

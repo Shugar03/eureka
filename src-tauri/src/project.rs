@@ -40,6 +40,25 @@ pub struct Project {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ProjectInput {
+    id: String,
+    name: String,
+    lang: Lang,
+    files: Vec<ProjectFile>,
+    #[serde(default)]
+    statement: String,
+    #[serde(default)]
+    hints: Vec<String>,
+}
+
+impl From<ProjectInput> for Project {
+    fn from(input: ProjectInput) -> Self {
+        let ProjectInput { id, name, lang, files, statement, hints } = input;
+        Self { id, name, lang, files, statement, hints, updated_at: DateTime::default() }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct ProjectSummary {
     pub id: String,
@@ -408,6 +427,34 @@ mod tests {
 
     fn runs_dir() -> PathBuf {
         std::env::temp_dir().join(format!("la-proj-{}", uuid::Uuid::new_v4().simple()))
+    }
+
+    #[test]
+    fn template_payload_does_not_need_a_timestamp() {
+        let mut payload = json!({
+            "id": "",
+            "name": "Notas",
+            "lang": "python",
+            "files": [{ "path": "main.py", "content": "print(1)" }],
+            "statement": "",
+            "hints": [],
+        });
+        let input: ProjectInput = serde_json::from_value(payload.clone()).unwrap();
+        let mut project = Project::from(input);
+        assert!(project.id.is_empty());
+        project.id = "notas".into();
+        let dir = runs_dir();
+        let store = ProjectStore::new(&dir);
+        store.save(&mut project).unwrap();
+        let saved = store.load(&project.id).unwrap();
+        assert_eq!(saved.name, "Notas");
+        assert_eq!(saved.files, [f("main.py", "print(1)")]);
+        assert_eq!(saved.updated_at, project.updated_at);
+        assert_ne!(saved.updated_at, DateTime::<Utc>::default());
+        std::fs::remove_dir_all(dir).unwrap();
+
+        payload["updated_at"] = json!("");
+        assert!(serde_json::from_value::<ProjectInput>(payload).is_ok());
     }
 
     #[tokio::test]

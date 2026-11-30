@@ -1639,10 +1639,9 @@ ${text}`);
         return clone(p);
       }
       case "save_project": {
-        const p = clone(args.project as Project);
-        if (!p.name.trim()) throw "Poné un nombre al proyecto.";
-        if (!p.id) p.id = nid();
-        p.updated_at = new Date().toISOString();
+        const { id, name, lang, files, statement = "", hints = [] } = clone(args.project as Omit<Project, "updated_at">);
+        if (!name.trim()) throw "Poné un nombre al proyecto.";
+        const p: Project = { id: id || nid(), name, lang, files, statement, hints, updated_at: new Date().toISOString() };
         store.projects.set(p.id, p);
         return clone(p);
       }
