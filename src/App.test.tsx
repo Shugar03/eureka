@@ -7,11 +7,44 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import App from "./App";
+import { CodeScreen } from "./components/code/CodeScreen";
+import { ProjectPanel } from "./components/code/ProjectPanel";
 import { PomodoroProvider } from "./components/pomodoro/PomodoroContext";
 import { resetQuotePrefsCache } from "./components/quotes/useQuotePrefs";
 import { install } from "./e2e/mockBackend";
 
 beforeAll(() => install());
+
+describe("Código", () => {
+  it("makes each nonempty console output a named Tab stop", async () => {
+    render(<CodeScreen seed={{ lang: "python", title: "Ejemplo", code: 'print("antes")\nx = 1/0' }} />);
+    await screen.findByText("Python 3.14.7");
+    expect(screen.queryByRole("region", { name: "Salida" })).not.toBeInTheDocument();
+    const execute = screen.getByRole("button", { name: "Ejecutar" });
+    await userEvent.click(execute);
+    const output = within(await screen.findByRole("region", { name: "Salida" }));
+    const stdout = output.getByRole("region", { name: "Resultado del programa" });
+    const stderr = output.getByRole("region", { name: "Diagnóstico del programa" });
+    expect(stdout).toHaveTextContent("antes");
+    expect(stderr).toHaveTextContent("ZeroDivisionError");
+    await userEvent.tab();
+    expect(stdout).toHaveFocus();
+    await userEvent.tab();
+    expect(stderr).toHaveFocus();
+  });
+
+  it("makes project diagnostics a named Tab stop even when tests pass", async () => {
+    render(<ProjectPanel lang="python" />);
+    await userEvent.type(screen.getByLabelText("Nombre del proyecto"), "Proyecto de prueba");
+    await userEvent.click(screen.getByRole("button", { name: "Crear desde plantilla" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Probar (tests)" }));
+    const output = within(await screen.findByRole("region", { name: "Salida del proyecto" }));
+    const stderr = output.getByRole("region", { name: "Diagnóstico del programa" });
+    expect(stderr).toHaveTextContent("Ran 2 tests");
+    expect(stderr).toHaveAttribute("tabindex", "0");
+    expect(output.queryByRole("region", { name: "Resultado del programa" })).not.toBeInTheDocument();
+  });
+});
 
 const pendingQuestion = () => screen.findByTestId("question-pending", {}, { timeout: 5000 });
 

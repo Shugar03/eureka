@@ -223,8 +223,8 @@ export function ProjectPanel({ lang }: Props) {
               {mode === "test" && summary.tone === "ok" ? "¡Todas las pruebas pasan!" : summary.text}
             </span>
           </div>
-          {result.stdout && <pre className="out-stdout">{result.stdout}</pre>}
-          {result.stderr && <pre className={result.exit_code === 0 ? "out-stdout" : "out-stderr"}>{result.stderr}</pre>}
+          {result.stdout && <pre className="out-stdout" role="region" aria-label="Resultado del programa" tabIndex={0}>{result.stdout}</pre>}
+          {result.stderr && <pre className={result.exit_code === 0 ? "out-stdout" : "out-stderr"} role="region" aria-label="Diagnóstico del programa" tabIndex={0}>{result.stderr}</pre>}
         </section>
       )}
     </div>

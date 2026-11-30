@@ -321,8 +321,8 @@ export function CodeScreen({ seed }: Props) {
                 {summary.text}
               </span>
             </div>
-            {result.stdout && <pre className="out-stdout">{result.stdout}</pre>}
-            {result.stderr && <pre className="out-stderr">{result.stderr}</pre>}
+            {result.stdout && <pre className="out-stdout" role="region" aria-label="Resultado del programa" tabIndex={0}>{result.stdout}</pre>}
+            {result.stderr && <pre className="out-stderr" role="region" aria-label="Diagnóstico del programa" tabIndex={0}>{result.stderr}</pre>}
             {!result.stdout && !result.stderr && <p className="muted small">(sin salida)</p>}
             {marks.length > 0 && <p className="muted small">El error apunta a la línea {marks.join(", ")} (marcada en el editor).</p>}
           </section>
