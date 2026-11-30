@@ -3,6 +3,8 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { StrictMode } from "react";
 import App from "./App";
 import { PomodoroProvider } from "./components/pomodoro/PomodoroContext";
 import { resetQuotePrefsCache } from "./components/quotes/useQuotePrefs";
@@ -81,6 +83,46 @@ describe("App shell", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Mi espacio" }));
     await userEvent.click(screen.getByRole("radio", { name: "Tema oscuro" }));
     expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("gives release notes the first Escape before opening the enabled daily quote", async () => {
+    const url = location.href;
+    history.replaceState(null, "", "?splash");
+    localStorage.setItem("la.quotes", JSON.stringify({ splash: true }));
+    resetQuotePrefsCache();
+    const { invoke } = (window as Window & { __TAURI_INTERNALS__: { invoke: typeof import("@tauri-apps/api/core").invoke } }).__TAURI_INTERNALS__;
+    const takeNews = vi.fn().mockReturnValueOnce({ version: "0.11.0", from: "0.10.0", notes: "Mejoras." }).mockReturnValue(null);
+    mockIPC((cmd, args) => cmd === "update_whats_new"
+      ? takeNews()
+      : invoke(cmd, args));
+    try {
+      render(<StrictMode><App /></StrictMode>);
+      const news = await screen.findByRole("dialog", { name: "Novedades de Eureka 0.11.0" });
+      const done = within(news).getByRole("button", { name: "Listo" });
+      expect(done).toHaveFocus();
+      expect(takeNews).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId("splash-quote")).not.toBeInTheDocument();
+      expect(document.querySelector("main")).toHaveAttribute("inert");
+      await userEvent.tab();
+      expect(done).toHaveFocus();
+      await userEvent.tab({ shift: true });
+      expect(done).toHaveFocus();
+      await userEvent.keyboard("{Control>}k{/Control}");
+      expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      expect(news).not.toBeInTheDocument();
+      const quote = await screen.findByRole("dialog", { name: "Cita del día" });
+      expect(within(quote).getByRole("button", { name: "Entrar" })).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(quote).not.toBeInTheDocument();
+      expect(document.querySelector("main")).not.toHaveAttribute("inert");
+    } finally {
+      install();
+      history.replaceState(null, "", url);
+      localStorage.removeItem("la.quotes");
+      sessionStorage.removeItem("la.quoteSplashShown");
+      resetQuotePrefsCache();
+    }
   });
 
   it("returns focus to the mobile menu toggle when the palette closes the drawer", async () => {

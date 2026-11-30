@@ -30,7 +30,7 @@ import { CodeScreen, type CodeSeed } from "./components/code/CodeScreen";
 import { PomodoroWidget } from "./components/pomodoro/PomodoroWidget";
 import { Reminders } from "./components/Reminders";
 import { useStudyContext } from "./components/pomodoro/PomodoroContext";
-import { UpdateNotice } from "./components/UpdateNotice";
+import { UpdateNotice, useWhatsNew } from "./components/UpdateNotice";
 import { useHistoryBack } from "./lib/history";
 import "./App.css";
 
@@ -64,6 +64,7 @@ export default function App() {
 
 function AppShell() {
   const { setTheme, name, identity } = useWorkspace();
+  const { news, dismissNews } = useWhatsNew();
   const ui = useUiControl();
   const [route, setRoute] = useState<Route>({ name: "home" });
   // Bumped on every navigation, so going to a screen again (e.g. "Exámenes"
@@ -184,7 +185,7 @@ function AppShell() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (document.querySelector(".quote-splash[aria-modal='true']")) return;
+        if (document.querySelector(".quote-splash[aria-modal='true'], .whats-new[aria-modal='true']")) return;
         closeDrawerForPalette();
         setPalette((p) => !p);
       }
@@ -408,8 +409,8 @@ function AppShell() {
           {route.name === "settings" && <Settings key={route.tab ?? "connection"} initialTab={route.tab} onBack={() => setRoute(route.back)} />}
         </main>
         <Reminders />
-        <UpdateNotice />
-        <QuoteSplash />
+        <UpdateNotice news={palette ? null : news ?? null} dismissNews={dismissNews} />
+        <QuoteSplash deferred={news !== null || palette} />
         {identity && !identity.onboarded && <Onboarding />}
         {palette && <CommandMenu commands={commands} onClose={() => setPalette(false)} fallback={drawerMenu} />}
       </div>

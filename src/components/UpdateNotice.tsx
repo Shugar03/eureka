@@ -7,6 +7,7 @@ import { ReleaseNotes } from "./ReleaseNotes";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { errorText } from "../api";
+import { keepFocusInside, useModalFocus } from "./a11y/useModalFocus";
 
 type Check = { status: "off" } | { status: "current"; version: string } | { status: "available"; version: string; current: string; notes: string };
 type Progress = { stage: "downloading"; done: number; total: number | null } | { stage: "installing" };
@@ -22,6 +23,20 @@ const updates = {
   },
   whatsNew: () => invoke<WhatsNew | null>("update_whats_new"),
 };
+
+export function useWhatsNew() {
+  const [news, setNews] = useState<WhatsNew | null>();
+  const request = useRef<Promise<WhatsNew | null> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    request.current ??= updates.whatsNew().catch(() => null);
+    void request.current.then((value) => {
+      if (alive) setNews(value);
+    });
+    return () => { alive = false; };
+  }, []);
+  return { news, dismissNews: () => setNews(null) };
+}
 
 /** Checks again every few hours, for an Eureka left open for days. */
 const EVERY_MS = 6 * 60 * 60 * 1000;
@@ -79,7 +94,7 @@ function InstallProgress({ progress }: { progress: Progress }) {
 }
 
 /** The card in the corner when a new version is ready. */
-export function UpdateNotice() {
+export function UpdateNotice({ news, dismissNews }: { news: WhatsNew | null; dismissNews: () => void }) {
   const [found, setFound] = useState<Extract<Check, { status: "available" }> | null>(null);
   const { installing, progress, error, install } = useInstall();
 
@@ -99,17 +114,16 @@ export function UpdateNotice() {
     };
   }, []);
 
-  if (!found) return <WhatsNewCard />;
-  const later = () => {
+  const later = (version: string) => {
     try {
-      localStorage.setItem(SKIP_KEY, found.version);
+      localStorage.setItem(SKIP_KEY, version);
     } catch {}
     setFound(null);
   };
 
   return (
     <>
-      <aside className="update-notice card" role="status" aria-label="Actualización disponible">
+      {found && <aside className="update-notice card" role="status" aria-label="Actualización disponible">
         <span className="update-kicker">Nueva versión</span>
         <strong className="update-title">Eureka {found.version} está lista</strong>
         <p className="muted small">Tenés la {found.current}. Se baja, Eureka se cierra unos segundos y se vuelve a abrir sola; tus datos no se tocan.</p>
@@ -126,7 +140,7 @@ export function UpdateNotice() {
         )}
         {!installing && (
           <div className="row-end">
-            <button className="btn ghost small" onClick={later}>
+            <button className="btn ghost small" onClick={() => later(found.version)}>
               Más tarde
             </button>
             <button className="btn primary small" onClick={install}>
@@ -134,30 +148,23 @@ export function UpdateNotice() {
             </button>
           </div>
         )}
-      </aside>
-      <WhatsNewCard />
+      </aside>}
+      {news && <WhatsNewCard news={news} close={dismissNews} />}
     </>
   );
 }
 
 /** Right after updating itself: what this version brings, once. */
-function WhatsNewCard() {
-  const [news, setNews] = useState<WhatsNew | null>(null);
+function WhatsNewCard({ news, close }: { news: WhatsNew; close: () => void }) {
+  const backdrop = useRef<HTMLDivElement>(null);
   const done = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    updates
-      .whatsNew()
-      .then((n) => n && setNews(n))
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
-    if (news) done.current?.focus();
-  }, [news]);
-  if (!news) return null;
-  const close = () => setNews(null);
+  useModalFocus(backdrop, done);
   return (
-    <div className="whats-new-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <section className="whats-new card" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" onKeyDown={(e) => e.key === "Escape" && close()}>
+    <div ref={backdrop} className="whats-new-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <section className="whats-new card" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" onKeyDown={(e) => {
+        if (e.key === "Escape") close();
+        else keepFocusInside(e);
+      }}>
         <span className="update-kicker">Actualizada</span>
         <h2 id="whats-new-title">Novedades de Eureka {news.version}</h2>
         <p className="muted small">Antes tenías la {news.from}. Tus sesiones, tarjetas y biblioteca siguen como estaban.</p>

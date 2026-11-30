@@ -29,14 +29,14 @@ const markShown = () => {
 };
 
 /** AC-133: a calm welcome with today's quote when the app opens. One tap (or Esc) and you're in. */
-export function QuoteSplash() {
+export function QuoteSplash({ deferred }: { deferred: boolean }) {
   const prefs = useQuotePrefs();
   const { identity } = useWorkspace();
   const [open, setOpen] = useState(() => (!alreadyShown() || new URLSearchParams(location.search).has("splash")) && splashEnabled(prefs));
   const dialog = useRef<HTMLDivElement>(null);
   const enter = useRef<HTMLButtonElement>(null);
   // Never on top of the first-time welcome: wait until the learner is set up.
-  const ready = identity !== null && identity.onboarded;
+  const ready = !deferred && identity !== null && identity.onboarded;
   useModalFocus(dialog, enter, open && ready);
 
   useEffect(() => {
