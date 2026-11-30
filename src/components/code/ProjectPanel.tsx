@@ -29,14 +29,18 @@ export function ProjectPanel({ lang }: Props) {
     refresh();
   }, []);
 
+  const showProject = (p: Project) => {
+    setProject(p);
+    setCurrent(0);
+    setResult(null);
+    setMode(null);
+    setHints(0);
+  };
+
   const open = async (id: string) => {
     setError(null);
     try {
-      const p = await projectApi.get(id);
-      setProject(p);
-      setCurrent(0);
-      setResult(null);
-      setHints(0);
+      showProject(await projectApi.get(id));
     } catch (e) {
       setError(errorText(e));
     }
@@ -47,8 +51,7 @@ export function ProjectPanel({ lang }: Props) {
     try {
       const p = await projectApi.save({ id: "", name: name.trim(), lang, files: template(lang, name), statement: "", hints: [] });
       setName("");
-      setProject(p);
-      setCurrent(0);
+      showProject(p);
       refresh();
     } catch (e) {
       setError(errorText(e));
@@ -59,11 +62,7 @@ export function ProjectPanel({ lang }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const p = await projectApi.generate(lang, topic, "medio");
-      setProject(p);
-      setCurrent(0);
-      setResult(null);
-      setHints(0);
+      showProject(await projectApi.generate(lang, topic, "medio"));
       refresh();
     } catch (e) {
       setError(errorText(e));
@@ -230,4 +229,3 @@ export function ProjectPanel({ lang }: Props) {
     </div>
   );
 }
-

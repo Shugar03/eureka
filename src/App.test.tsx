@@ -4,10 +4,28 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
+import { ProjectPanel } from "./components/code/ProjectPanel";
 import { PomodoroProvider } from "./components/pomodoro/PomodoroContext";
 import { install } from "./e2e/mockBackend";
 
 beforeAll(() => install());
+
+it("does not show a previous project's output after creating a project from a template", async () => {
+  render(<ProjectPanel lang="python" />);
+  const create = async (name: string) => {
+    await userEvent.type(screen.getByLabelText("Nombre del proyecto"), name);
+    await userEvent.click(screen.getByRole("button", { name: "Crear desde plantilla" }));
+    await screen.findByText(name, { exact: true });
+  };
+
+  await create("Proyecto anterior");
+  expect(screen.queryByRole("region", { name: "Salida del proyecto" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Ejecutar" }));
+  expect(await screen.findByRole("region", { name: "Salida del proyecto" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Volver a proyectos" }));
+  await create("Proyecto nuevo");
+  expect(screen.queryByRole("region", { name: "Salida del proyecto" })).not.toBeInTheDocument();
+});
 
 const pendingQuestion = () => screen.findByTestId("question-pending", {}, { timeout: 5000 });
 
