@@ -169,7 +169,7 @@ function WhatsNewCard({ news, close }: { news: WhatsNew; close: () => void }) {
         <h2 id="whats-new-title">Novedades de Eureka {news.version}</h2>
         <p className="muted small">Antes tenías la {news.from}. Tus sesiones, tarjetas y biblioteca siguen como estaban.</p>
         {news.notes ? (
-          <div className="whats-new-notes">
+          <div className="whats-new-notes" role="region" aria-label="Notas de la versión" tabIndex={0}>
             <ReleaseNotes text={news.notes} />
           </div>
         ) : null}

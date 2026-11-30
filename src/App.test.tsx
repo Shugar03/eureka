@@ -103,8 +103,9 @@ describe("App shell", () => {
       expect(takeNews).toHaveBeenCalledOnce();
       expect(screen.queryByTestId("splash-quote")).not.toBeInTheDocument();
       expect(document.querySelector("main")).toHaveAttribute("inert");
+      const notes = within(news).getByRole("region", { name: "Notas de la versión" });
       await userEvent.tab();
-      expect(done).toHaveFocus();
+      expect(notes).toHaveFocus();
       await userEvent.tab({ shift: true });
       expect(done).toHaveFocus();
       await userEvent.keyboard("{Control>}k{/Control}");

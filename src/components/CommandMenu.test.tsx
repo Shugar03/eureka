@@ -129,6 +129,21 @@ describe("CommandMenu", () => {
     expect(input).toHaveAttribute("aria-activedescendant", "cmd-c");
   });
 
+  it("scrolls to keyboard-selected commands while focus stays in the combobox", async () => {
+    const commands = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), label: `Comando ${i}`, group: "Acciones", run: vi.fn(),
+    }));
+    render(<CommandMenu commands={commands} onClose={() => {}} />);
+    const input = screen.getByRole("combobox");
+    const last = screen.getByRole("option", { name: "Comando 11" });
+    const scrollIntoView = vi.fn();
+    Object.assign(last, { scrollIntoView });
+    await userEvent.keyboard("{ArrowDown>11/}");
+    expect(last).toHaveAttribute("aria-selected", "true");
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    expect(input).toHaveFocus();
+  });
+
   it("shows an empty state and Enter does nothing", async () => {
     const { input, runs, onClose } = setup();
     await userEvent.type(input, "zzz{Enter}");
