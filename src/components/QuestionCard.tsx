@@ -74,6 +74,7 @@ export function QuestionCard({ args, answer, pending, busy, onSubmit, onDraft, t
   const [leftSel, setLeftSel] = useState<number | null>(null);
   const [gaps, setGaps] = useState<string[]>([]);
   const [confidence, setConfidence] = useState<number | null>(null);
+  const [activeConfidence, setActiveConfidence] = useState(0);
   const [thinking, setThinking] = useState("");
   const [showThinking, setShowThinking] = useState(false);
   const options = args.options?.filter(Boolean) ?? [];
@@ -353,9 +354,13 @@ export function QuestionCard({ args, answer, pending, busy, onSubmit, onDraft, t
                   type="button"
                   role="radio"
                   aria-checked={confidence === i + 1}
-                  tabIndex={(confidence ?? 1) === i + 1 ? 0 : -1}
+                  tabIndex={activeConfidence === i ? 0 : -1}
                   className={`conf ${confidence === i + 1 ? "is-selected" : ""}`}
-                  onClick={() => setConfidence(confidence === i + 1 && !needsConfidence ? null : i + 1)}
+                  onFocus={() => setActiveConfidence(i)}
+                  onClick={() => {
+                    setActiveConfidence(i);
+                    setConfidence(confidence === i + 1 && !needsConfidence ? null : i + 1);
+                  }}
                   onKeyDown={(e) => {
                     const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
                     if (!delta) return;

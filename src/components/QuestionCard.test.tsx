@@ -22,6 +22,23 @@ describe("QuestionCard", () => {
     expect(group).not.toContainElement(document.activeElement as HTMLElement);
   });
 
+  it("keeps the last active Tab stop when Space clears optional confidence", async () => {
+    render(<QuestionCard args={{ question: "q", purpose: "predict" }} answer={null} pending busy={false} onSubmit={() => {}} />);
+    const group = screen.getByRole("radiogroup", { name: "Confianza" });
+    const radios = within(group).getAllByRole("radio");
+    const third = radios[2];
+    await userEvent.click(third);
+    expect(third).toHaveAttribute("aria-checked", "true");
+    await userEvent.keyboard(" ");
+    expect(third).toHaveFocus();
+    expect(within(group).queryByRole("radio", { checked: true })).not.toBeInTheDocument();
+    expect(radios.filter((radio) => radio.tabIndex === 0)).toEqual([third]);
+    await userEvent.tab({ shift: true });
+    expect(group).not.toContainElement(document.activeElement as HTMLElement);
+    await userEvent.tab();
+    expect(third).toHaveFocus();
+  });
+
   it("requires an answer and a confidence before sending", async () => {
     const onSubmit = vi.fn();
     render(<QuestionCard args={{ question: "¿Por qué?", purpose: "check" }} answer={null} pending busy={false} onSubmit={onSubmit} />);
