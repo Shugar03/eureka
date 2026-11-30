@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import logo from "../../assets/brand/eureka-mark-filled.svg";
 import { Icon } from "./Icon";
 
@@ -9,9 +9,10 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
  * the backdrop or Esc closes it, and focus stays inside while it is open.
  * On a wide window the bar is hidden and the drawer is just the sidebar.
  */
-export function NavDrawer({ open, onOpen, onClose, onSearch, children }: { open: boolean; onOpen: () => void; onClose: () => void; onSearch: () => void; children: ReactNode }) {
+export function NavDrawer({ open, onOpen, onClose, onSearch, children, menuRef }: { open: boolean; onOpen: () => void; onClose: () => void; onSearch: () => void; children: ReactNode; menuRef?: RefObject<HTMLButtonElement | null> }) {
   const drawer = useRef<HTMLDivElement>(null);
-  const menu = useRef<HTMLButtonElement>(null);
+  const localMenu = useRef<HTMLButtonElement>(null);
+  const menu = menuRef ?? localMenu;
 
   // Widening the window past the phone layout closes it: there the sidebar is always shown.
   useEffect(() => {
@@ -50,7 +51,7 @@ export function NavDrawer({ open, onOpen, onClose, onSearch, children }: { open:
       const at = document.activeElement;
       if (!at || at === document.body || drawer.current?.contains(at)) menu.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open, onClose, menu]);
 
   return (
     <>

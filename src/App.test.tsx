@@ -83,6 +83,21 @@ describe("App shell", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
+  it("returns focus to the mobile menu toggle when the palette closes the drawer", async () => {
+    render(<App />);
+    const menu = screen.getByRole("button", { name: "Abrir menú" });
+    vi.spyOn(menu, "getClientRects").mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    await userEvent.click(menu);
+    const drawer = screen.getByRole("dialog", { name: "Menú" });
+    const search = within(drawer).getByRole("button", { name: "Buscar o ejecutar" });
+    vi.spyOn(search, "getClientRects").mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    await userEvent.click(search);
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("combobox", { name: "Buscar comando" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(menu).toHaveFocus();
+  });
+
   it("routes to settings and back to where it was", async () => {
     render(<App />);
     await userEvent.click(screen.getByRole("button", { name: "Ajustes" }));

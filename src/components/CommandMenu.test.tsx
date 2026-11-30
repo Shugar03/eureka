@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CommandMenu, type Command } from "./CommandMenu";
 
 const setup = () => {
@@ -24,6 +24,7 @@ describe("CommandMenu", () => {
     }
     render(<Harness />);
     const trigger = screen.getByRole("button", { name: "Abrir" });
+    vi.spyOn(trigger, "getClientRects").mockReturnValue([new DOMRect()] as unknown as DOMRectList);
     await userEvent.click(trigger);
     const input = screen.getByRole("combobox");
     expect(trigger).toHaveAttribute("inert");
@@ -36,6 +37,33 @@ describe("CommandMenu", () => {
     else await userEvent.keyboard(close);
     expect(trigger).not.toHaveAttribute("inert");
     expect(trigger).toHaveFocus();
+  });
+
+  it.each(["hidden", "inert", "disabled", "no layout", "removed"])("uses the fallback when the opener is %s", async (unavailable) => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      const [opened, setOpened] = useState(false);
+      const fallback = useRef<HTMLButtonElement>(null);
+      return <>
+        <button ref={fallback}>Volver</button>
+        <div hidden={opened && unavailable === "hidden"} inert={opened && unavailable === "inert"}>
+          {!(opened && unavailable === "removed") && (
+            <button disabled={opened && unavailable === "disabled"} onClick={() => { setOpened(true); setOpen(true); }}>Abrir</button>
+          )}
+        </div>
+        {open && <CommandMenu commands={[]} onClose={() => setOpen(false)} fallback={fallback} />}
+      </>;
+    }
+    render(<Harness />);
+    const trigger = screen.getByRole("button", { name: "Abrir" });
+    const fallback = screen.getByRole("button", { name: "Volver" });
+    const rects = [new DOMRect()] as unknown as DOMRectList;
+    vi.spyOn(fallback, "getClientRects").mockReturnValue(rects);
+    if (unavailable !== "no layout") vi.spyOn(trigger, "getClientRects").mockReturnValue(rects);
+    await userEvent.click(trigger);
+    expect(screen.getByRole("combobox")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(fallback).toHaveFocus();
   });
 
   it("focuses the input and groups results", () => {

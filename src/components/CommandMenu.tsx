@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { keepFocusInside, useModalFocus } from "./a11y/useModalFocus";
 
 export interface Command {
@@ -9,12 +9,12 @@ export interface Command {
   run: () => void;
 }
 
-export function CommandMenu({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
+export function CommandMenu({ commands, onClose, fallback }: { commands: Command[]; onClose: () => void; fallback?: RefObject<HTMLElement | null> }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const backdrop = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  useModalFocus(backdrop, input);
+  useModalFocus(backdrop, input, true, fallback);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();

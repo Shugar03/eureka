@@ -1,9 +1,19 @@
 import { useLayoutEffect, type KeyboardEvent, type RefObject } from "react";
 
+function restoreFocus(element: Element | null | undefined) {
+  if (!(element instanceof HTMLElement) || !element.isConnected ||
+    element.closest("[hidden], [inert]") || element.matches(":disabled") ||
+    (element.tabIndex < 0 && !element.hasAttribute("tabindex")) ||
+    !element.getClientRects().length || getComputedStyle(element).visibility !== "visible") return false;
+  element.focus();
+  return document.activeElement === element;
+}
+
 export function useModalFocus(
   root: RefObject<HTMLElement | null>,
   initial: RefObject<HTMLElement | null>,
   open = true,
+  fallback?: RefObject<HTMLElement | null>,
 ) {
   useLayoutEffect(() => {
     if (!open || !root.current) return;
@@ -31,9 +41,9 @@ export function useModalFocus(
     return () => {
       observer.disconnect();
       for (const sibling of background) sibling.removeAttribute("inert");
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      if (!restoreFocus(previous)) restoreFocus(fallback?.current);
     };
-  }, [root, initial, open]);
+  }, [root, initial, open, fallback]);
 }
 
 export function keepFocusInside(e: KeyboardEvent<HTMLElement>) {

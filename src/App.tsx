@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, cardsApi } from "./api";
 import { listen } from "@tauri-apps/api/event";
 import { leftOutText, type PendingImport } from "./lib/deckImport";
@@ -78,11 +78,16 @@ function AppShell() {
   const [palette, setPalette] = useState(false);
   // On a phone the sidebar is a drawer; choosing a screen closes it.
   const [drawer, setDrawer] = useState(false);
+  const drawerMenu = useRef<HTMLButtonElement>(null);
   const closeDrawer = useCallback(() => setDrawer(false), []);
   useEffect(closeDrawer, [route, closeDrawer]);
   // The palette opens on its own: Esc then closes only the palette.
-  const openPalette = () => {
+  const closeDrawerForPalette = useCallback(() => {
+    if (document.activeElement?.closest("#nav-drawer.is-open")) drawerMenu.current?.focus();
     setDrawer(false);
+  }, []);
+  const openPalette = () => {
+    closeDrawerForPalette();
     setPalette(true);
   };
   // The wallpaper only shows in full on the home screen; elsewhere it is a soft wash.
@@ -180,13 +185,13 @@ function AppShell() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (document.querySelector(".quote-splash[aria-modal='true']")) return;
-        setDrawer(false);
+        closeDrawerForPalette();
         setPalette((p) => !p);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [closeDrawerForPalette]);
 
   const commands = useMemo<Command[]>(
     () => [
@@ -319,7 +324,7 @@ function AppShell() {
     <>
       <div className="wallpaper" aria-hidden />
       <div className="shell">
-        <NavDrawer open={drawer} onOpen={() => setDrawer(true)} onClose={closeDrawer} onSearch={openPalette}>
+        <NavDrawer open={drawer} onOpen={() => setDrawer(true)} onClose={closeDrawer} onSearch={openPalette} menuRef={drawerMenu}>
           <Sidebar
             sessions={sessions}
             activeId={route.name === "session" ? route.id : null}
@@ -406,7 +411,7 @@ function AppShell() {
         <UpdateNotice />
         <QuoteSplash />
         {identity && !identity.onboarded && <Onboarding />}
-        {palette && <CommandMenu commands={commands} onClose={() => setPalette(false)} />}
+        {palette && <CommandMenu commands={commands} onClose={() => setPalette(false)} fallback={drawerMenu} />}
       </div>
     </>
   );
