@@ -1,10 +1,11 @@
 // Whole-app integration in jsdom: the real React tree + api.ts + IPC Channel,
 // against the scripted fake backend (the same one the web e2e use).
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { StrictMode } from "react";
+import { flushSync } from "react-dom";
 import App from "./App";
 import { PomodoroProvider } from "./components/pomodoro/PomodoroContext";
 import { resetQuotePrefsCache } from "./components/quotes/useQuotePrefs";
@@ -110,9 +111,14 @@ describe("App shell", () => {
       expect(done).toHaveFocus();
       await userEvent.keyboard("{Control>}k{/Control}");
       expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).not.toBeInTheDocument();
-      await userEvent.keyboard("{Escape}");
+      document.addEventListener("keydown", () => flushSync(() => {}), { once: true });
+      const atWindow = vi.fn(() => screen.queryByRole("dialog", { name: "Cita del día" }));
+      window.addEventListener("keydown", atWindow, { once: true });
+      fireEvent.keyDown(done, { key: "Escape", bubbles: true, cancelable: true });
       expect(news).not.toBeInTheDocument();
       const quote = await screen.findByRole("dialog", { name: "Cita del día" });
+      expect(atWindow).toHaveBeenCalledOnce();
+      expect(atWindow).toHaveReturnedWith(quote);
       expect(within(quote).getByRole("button", { name: "Entrar" })).toHaveFocus();
       await userEvent.keyboard("{Escape}");
       expect(quote).not.toBeInTheDocument();

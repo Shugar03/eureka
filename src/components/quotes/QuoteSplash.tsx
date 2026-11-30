@@ -40,19 +40,16 @@ export function QuoteSplash({ deferred }: { deferred: boolean }) {
   useModalFocus(dialog, enter, open && ready);
 
   useEffect(() => {
-    if (!open || !ready) return;
-    markShown();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    if (open && ready) markShown();
   }, [open, ready]);
 
   if (!open || !ready) return null;
   const q = quoteOfDay(new Date(), prefs.hidden);
   return (
-    <div ref={dialog} className="quote-splash" role="dialog" aria-modal="true" aria-label="Cita del día" onKeyDown={keepFocusInside}>
+    <div ref={dialog} className="quote-splash" role="dialog" aria-modal="true" aria-label="Cita del día" onKeyDown={(e) => {
+      if (e.key === "Escape") setOpen(false);
+      else keepFocusInside(e);
+    }}>
       <figure className="quote-splash-card">
         <span className="quote-splash-date">{capitalize(new Date().toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" }))}</span>
         <blockquote className="quote-splash-text" data-testid="splash-quote">
