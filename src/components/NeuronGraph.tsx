@@ -102,7 +102,6 @@ export function NeuronGraph({ graph, selected, onSelect, cross }: Props) {
       s.stop();
       s.tick(300);
       setFrame((f) => f + 1);
-      if (!touched.current) fitRef.current();
     } else {
       s.on("tick", () => {
         if (!raf) raf = requestAnimationFrame(() => ((raf = 0), setFrame((f) => f + 1)));
@@ -117,6 +116,10 @@ export function NeuronGraph({ graph, selected, onSelect, cross }: Props) {
       clearTimeout(firstFit);
     };
   }, [graph, reduceMotion]);
+
+  useEffect(() => {
+    if (reduceMotion && !touched.current) fitRef.current();
+  }, [graph, reduceMotion, size]);
 
   // What lights up: the chosen (or hovered) idea and its direct connections.
   const focus = selected ?? hover;
