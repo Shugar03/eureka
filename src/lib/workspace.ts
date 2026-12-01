@@ -483,9 +483,5 @@ export function greeting(name: string, now: Date = new Date()): string {
 export function applyWorkspace(w: Workspace, tone: Tone) {
   const root = document.documentElement;
   for (const [k, v] of Object.entries(deriveAccent(effectiveAccent(w, tone), tone))) root.style.setProperty(k, v);
-  const url = wallpaperUrl(w, tone);
-  if (url) root.style.setProperty("--wallpaper", `url("${url}")`);
-  else root.style.removeProperty("--wallpaper");
-  root.dataset.wallpaper = url ? "image" : "none";
   root.dataset.tone = tone;
 }

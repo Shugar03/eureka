@@ -4,11 +4,10 @@ import { expect } from "e2e";
 import { goTo } from "./helpers.ts";
 import type { App, Screen } from "e2e";
 
-const nav = (screen: Screen) => screen.getByRole("navigation", "Navegación");
 
 async function openCards(app: App, screen: Screen, query = "") {
   await app.open(`/${query}`);
-  await nav(screen).getByRole("button", "Tarjetas").click({ timeout: 30_000 });
+  await goTo(screen, "Tarjetas");
 }
 
 test("AC-152 importar un .apkg de Anki: vista previa, lo que queda afuera y el mazo nuevo", async ({ app, screen, browser }) => {
@@ -25,7 +24,7 @@ test("AC-152 importar un .apkg de Anki: vista previa, lo que queda afuera y el m
   await expect(screen.getByRole("region", "Tarjetas del mazo").getByRole("listitem")).toHaveCount(3);
 
   // Cancelling the preview imports nothing.
-  await nav(screen).getByRole("button", "Tarjetas").click();
+  await goTo(screen, "Tarjetas");
   await browser.locator('input[aria-label="Importar un mazo de Anki o compartido"]').setInputFiles("tests/fixtures/mazo-compartido.eureka");
   await screen.getByRole("region", "Mazo para importar").getByRole("button", "Cancelar").click();
   await expect(screen.getByRole("region", "Mazo para importar")).toHaveCount(0);
@@ -48,7 +47,7 @@ test("AC-153 AC-154 exportar a Anki y compartir un mazo; importar uno compartido
   await expect(sent).toContainText("Puertos.eureka");
   await expect(sent).toContainText("WhatsApp");
 
-  await nav(screen).getByRole("button", "Tarjetas").click();
+  await goTo(screen, "Tarjetas");
   await browser.locator('input[aria-label="Importar un mazo de Anki o compartido"]').setInputFiles("tests/fixtures/mazo-compartido.eureka");
   const preview = screen.getByRole("region", "Mazo para importar");
   await expect(preview.getByRole("heading", "Te compartieron un mazo")).toBeVisible({ timeout: 10_000 });
@@ -66,6 +65,6 @@ test("AC-154 abrir un .eureka con doble clic lleva a Tarjetas con la vista previ
   await expect(preview.getByLabel("Nombre del mazo para importar")).toHaveValue("Repaso de Biología");
   await preview.getByRole("button", "Cancelar").click();
   await goTo(screen, "Grafo");
-  await nav(screen).getByRole("button", "Tarjetas").click();
+  await goTo(screen, "Tarjetas");
   await expect(screen.getByRole("region", "Mazo para importar")).toHaveCount(0);
 });

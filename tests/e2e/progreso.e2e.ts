@@ -1,9 +1,11 @@
 // features/progreso.feature — AC-111 … AC-113, AC-210 (web, scripted backend).
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 test("AC-112 el plan de hoy propone repasar una confusión y abre la charla", async ({ app, screen }) => {
   await app.open("/?withProfile");
+  await screen.getByRole("button", /Tu día/).click();
   const plan = screen.getByRole("region", "Tu plan de hoy");
   await expect(plan).toContainText("Repasá Recta secante", { timeout: 30_000 });
   await expect(plan).toContainText("confusión: toca la curva en un solo punto");
@@ -14,7 +16,7 @@ test("AC-112 el plan de hoy propone repasar una confusión y abre la charla", as
 
 test("AC-113 Mi progreso muestra lo que cuesta y se corrige con «Esto ya lo sé»", async ({ app, screen }) => {
   await app.open("/?withProfile");
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi progreso").click({ timeout: 30_000 });
+  await goTo(screen, "Mi progreso");
   await expect(screen.getByRole("heading", "Mi progreso")).toBeVisible();
   const hard = screen.getByRole("tabpanel", "Te cuesta");
   await expect(hard).toContainText("Recta secante");
@@ -30,7 +32,7 @@ test("AC-113 Mi progreso muestra lo que cuesta y se corrige con «Esto ya lo sé
 
 test("AC-210 Mi progreso: el coach, los números y un camino por sesión", async ({ app, screen }) => {
   await app.open("/?progress");
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi progreso").click({ timeout: 30_000 });
+  await goTo(screen, "Mi progreso");
   const coach = screen.getByRole("region", "Cómo venís");
   await expect(coach).toContainText("Ana.");
   await expect(coach).toContainText("Lo que más se repite es Por qué se resta el gradiente");

@@ -1,13 +1,13 @@
 // features/carrera.feature — AC-155 … AC-157 (web, scripted backend).
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
 
-const nav = (screen: Screen) => screen.getByRole("navigation", "Navegación");
 
 async function openCareer(app: App, screen: Screen) {
   await app.open("/");
-  await nav(screen).getByRole("button", "Mi cursada").click({ timeout: 30_000 });
+  await goTo(screen, "Mi cursada");
   await screen.getByRole("tab", "Mi carrera").click();
 }
 

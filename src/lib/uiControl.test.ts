@@ -43,7 +43,7 @@ describe("describeUi (AC-123)", () => {
   it("tells the agent what runs and how the app is set, in a few short lines", () => {
     const idle = describeUi(base());
     expect(idle).toContain("- Pomodoro: quieto (25 min de foco)");
-    expect(idle).toContain("- Tema: oscuro; fondo: automático; acento: el del fondo");
+    expect(idle).toContain("- Tema: oscuro; acento: automático");
     expect(idle).toContain("- Sonido del pomodoro: activado (con tic-tac)");
     expect(idle).toContain("- Recordatorios: sin avisos de pararse ni de agua");
     expect(idle).not.toContain("Accesibilidad");
@@ -66,7 +66,7 @@ describe("describeUi (AC-123)", () => {
         accessibility: { ...DEFAULT_ACCESSIBILITY, text_size: "larger", easy_reading: true },
       }),
     );
-    expect(text).toContain("- Tema: claro; fondo: Atardecer; acento: #e0675a");
+    expect(text).toContain("- Tema: claro; acento: #e0675a");
     expect(text).toContain("- Sonido del pomodoro: apagado");
     expect(text).toContain("- Recordatorios: pararse cada 25 min, agua cada 60 min");
     expect(text).toContain("- Accesibilidad: texto muy grande, lectura fácil");

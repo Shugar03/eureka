@@ -28,6 +28,13 @@ Característica: Historial de sesiones
     Cuando presiono "¿Seguro? Borrar"
     Entonces la sesión desaparece de la lista
 
+  @AC-223
+  Escenario: Alternar entre una respuesta y el editor
+    Dado que tengo una respuesta sin enviar en una sesión
+    Cuando abro Código y vuelvo al trabajo de la sesión
+    Entonces sigo viendo mi respuesta sin enviar
+    Y cerrar el trabajo no quita la sesión del historial
+
   @AC-211
   Escenario: Releer mientras el profesor escribe
     Dado que el profesor está escribiendo una respuesta

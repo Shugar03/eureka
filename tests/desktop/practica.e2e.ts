@@ -21,7 +21,7 @@ test("D-14 práctica completa contra el loop real", async ({ app, screen }) => {
   await expect(screen.getByTestId("graph-counts")).toHaveText("2 ideas · 1 cadenas", { timeout: 15_000 });
   const graphBefore = readFileSync(join(dataDir(), "graph", "extractions.jsonl"), "utf8");
 
-  await nav(screen).getByRole("button", "Práctica").click();
+  await goTo(screen, "Práctica");
   await screen.getByRole("checkbox", "La derivada es la pendiente de la recta tangente").check();
   await screen.getByRole("button", /^Generar/).click();
   await expect(screen.getByTestId("problem-progress")).toHaveText("Problema 1 de 3", { timeout: 15_000 });
@@ -55,7 +55,7 @@ test("D-15 un corrector caído no pierde la respuesta", async ({ app, screen }) 
   await screen.getByLabel("Texto de las notas").fill("La derivada es la pendiente de la recta tangente");
   await screen.getByRole("button", "Importar").click();
   await expect(screen.getByTestId("graph-counts")).toHaveText("1 ideas · 0 cadenas", { timeout: 15_000 });
-  await nav(screen).getByRole("button", "Práctica").click();
+  await goTo(screen, "Práctica");
   await screen.getByRole("checkbox", "La derivada es la pendiente de la recta tangente").check();
   await screen.getByRole("button", /^Generar/).click();
   await expect(screen.getByTestId("problem-progress")).toBeVisible({ timeout: 15_000 });

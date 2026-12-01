@@ -3,7 +3,7 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
 import { readFile } from "node:fs/promises";
-import { pending } from "./helpers.ts";
+import { goTo, pending } from "./helpers.ts";
 
 const SUBJECT = "Análisis Matemático II";
 const PROGRAM = "Unidad 1: Límites y continuidad\n- Límite de una función\n- Continuidad\nUnidad 2: Derivadas\n- Regla de la cadena\n- Derivadas parciales";
@@ -20,7 +20,7 @@ const todayName = () => WEEKDAYS[(new Date().getDay() + 6) % 7];
 
 async function createSubject(app: App, screen: Screen) {
   await app.open("/");
-  await nav(screen).getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await screen.getByRole("radio", "Materia").click();
   await expect(screen.getByRole("heading", "Cursar una materia")).toBeVisible();
   await screen.getByLabel("Nombre del examen").fill(SUBJECT);
@@ -56,10 +56,10 @@ test("AC-50 AC-51 materia con su programa y su horario de clases en la agenda", 
   await horario.getByRole("button", "Agregar").click();
   await expect(horario.getByRole("listitem")).toHaveCount(2);
 
-  await nav(screen).getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await expect(screen.getByRole("region", "Exámenes")).toContainText("Materia · 2 unidades");
 
-  await nav(screen).getByRole("button", "Agenda").click();
+  await goTo(screen, "Agenda");
   await expect(screen.getByRole("region", "Hoy")).toContainText("07:00–08:30");
   await expect(screen.getByRole("region", "Hoy")).toContainText(SUBJECT);
   await expect(screen.getByRole("group", "Martes")).toContainText(SUBJECT);
@@ -86,14 +86,14 @@ test("AC-52 plan con fecha: qué estudiar hoy, semanas y horas", async ({ app, s
   await screen.getByTestId("plan-today").getByRole("button", "Estudiar").click();
   await expect(pending(screen)).toBeVisible({ timeout: 10_000 });
 
-  await nav(screen).getByRole("button", "Agenda").click();
+  await goTo(screen, "Agenda");
   await expect(screen.getByRole("region", "Próximas fechas")).toContainText("En 20 días");
   await expect(screen.getByRole("region", "Próximas fechas")).toContainText(SUBJECT);
 });
 
 test("AC-51 agenda vacía explica qué cargar", async ({ app, screen }) => {
   await app.open("/");
-  await nav(screen).getByRole("button", "Agenda").click();
+  await goTo(screen, "Agenda");
   await expect(screen.getByRole("heading", "Tu semana está vacía")).toBeVisible({ timeout: 20_000 });
 });
 
@@ -107,7 +107,7 @@ test("AC-59 exportar la agenda a un calendario (.ics)", async ({ app, screen, br
   await screen.getByRole("region", "Meta").getByLabel("Fecha del examen").fill(localDay(30));
   await screen.getByRole("region", "Meta").getByRole("button", "Guardar meta").click();
 
-  await nav(screen).getByRole("button", "Agenda").click();
+  await goTo(screen, "Agenda");
   const file = await browser.waitForDownload(() => screen.getByRole("button", "Exportar a calendario (.ics)").click());
   const ics = await readFile(file.absolutePath, "utf8");
   expect(ics).toContain("BEGIN:VCALENDAR");
@@ -124,11 +124,12 @@ test("AC-62 recordatorio antes de una clase y ajustes de recordatorios", async (
   await app.open("/?fastReminders");
   await nav(screen).getByRole("button", "Ajustes").click({ timeout: 30_000 });
   await screen.getByRole("tab", "Avanzado").click();
+  await screen.getByRole("button", /^Recordatorios/).click();
   const rem = screen.getByRole("region", "Recordatorios");
   await expect(rem.getByLabel("Minutos antes de cada clase")).toHaveValue("15");
   await rem.getByLabel("Minutos antes de cada clase").fill("10");
 
-  await nav(screen).getByRole("button", "Exámenes").click();
+  await goTo(screen, "Exámenes");
   await screen.getByRole("radio", "Materia").click();
   await screen.getByLabel("Nombre del examen").fill(SUBJECT);
   await screen.getByLabel("Guía oficial del examen").fill(PROGRAM);

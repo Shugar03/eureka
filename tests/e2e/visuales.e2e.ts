@@ -2,7 +2,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
-import { answer, finishProbe, pending, phase, startSession } from "./helpers.ts";
+import { answer, finishDerivative, finishProbe, finishTangent, pending, phase, showContext, startSession } from "./helpers.ts";
 
 async function toTangent(app: App, screen: Screen, query = "") {
   await startSession(app, screen, "qué es una derivada", query);
@@ -61,14 +61,15 @@ test("AC-183 la demo se abre en un panel, en el lugar del plan, y se ajusta a la
 
   await pane.getByRole("button", "Restaurar (Esc)").click();
   await pane.getByRole("button", "Cerrar panel").click();
-  await expect(screen.getByRole("heading", "Plan")).toBeVisible();
+  await expect(screen.getByRole("button", "Ver plan")).toBeVisible();
   await expect(card.getByRole("button", "Abrir en el panel")).toBeVisible();
 });
 
 test("AC-29 investigar con fuentes", async ({ app, screen }) => {
   await toTangent(app, screen);
-  await answer(screen, { option: "En la tangente", confidence: 4 });
-  await answer(screen, { option: "6", confidence: 5 });
+  await finishTangent(screen);
+  await finishDerivative(screen);
+  await showContext(screen, "Plan");
   await expect(phase(screen, "Listo")).toHaveAttribute("aria-current", "step", { timeout: 10_000 });
 
   await screen.getByRole("textbox", "Mensaje").fill("¿y para qué sirve?");
@@ -86,8 +87,9 @@ test("AC-29 investigar con fuentes", async ({ app, screen }) => {
 
 test("AC-206 un PDF abierto que encontró la investigación se suma a la biblioteca", async ({ app, screen }) => {
   await toTangent(app, screen);
-  await answer(screen, { option: "En la tangente", confidence: 4 });
-  await answer(screen, { option: "6", confidence: 5 });
+  await finishTangent(screen);
+  await finishDerivative(screen);
+  await showContext(screen, "Plan");
   await expect(phase(screen, "Listo")).toHaveAttribute("aria-current", "step", { timeout: 10_000 });
   await screen.getByRole("textbox", "Mensaje").fill("¿y para qué sirve?");
   await screen.getByRole("textbox", "Mensaje").press("Enter");
@@ -101,8 +103,9 @@ test("AC-206 un PDF abierto que encontró la investigación se suma a la bibliot
 
 test("AC-30 sin búsqueda configurada la sesión sigue", async ({ app, screen }) => {
   await toTangent(app, screen, "?noSearch");
-  await answer(screen, { option: "En la tangente", confidence: 4 });
-  await answer(screen, { option: "6", confidence: 5 });
+  await finishTangent(screen);
+  await finishDerivative(screen);
+  await showContext(screen, "Plan");
   await expect(phase(screen, "Listo")).toHaveAttribute("aria-current", "step", { timeout: 10_000 });
   await screen.getByRole("textbox", "Mensaje").fill("¿y para qué sirve?");
   await screen.getByRole("textbox", "Mensaje").press("Enter");
@@ -114,6 +117,7 @@ test("AC-31 configurar la búsqueda sin mostrar la key", async ({ app, screen })
   await app.open("/?noSearch");
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
+  await screen.getByRole("button", /^Búsqueda web/).click();
   const box = screen.getByRole("region", "Búsqueda web");
   await expect(box.getByRole("button", "Quitar key de búsqueda")).toHaveCount(0);
   await box.getByLabel("URL de búsqueda").fill("https://buscador.example");

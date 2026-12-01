@@ -106,21 +106,36 @@ fn stub(args: &mut Value, field: &str, what: &str) -> bool {
     }
 }
 
-/// M2: keeps the first message (the goal) and the most recent messages that
-/// fit in `share` of the budget. The cut never separates an assistant message
-/// from its tool results. Returns the messages and how many were left out.
+/// Estimated space left for history after instructions, tool schemas, live
+/// state and room for the reply. Providers tokenize differently.
+pub fn history_room(budget: usize, system: &str, tools: &Value, state: &Msg) -> usize {
+    let fixed_bytes = system.len() + tools.to_string().len() + 32;
+    let fixed = (fixed_bytes as f64 / 3.5).ceil() as usize + estimate_tokens(std::slice::from_ref(state));
+    budget.saturating_sub(fixed + (budget / 8).min(4096))
+}
+
+/// Keep the goal and current learner turn verbatim. For a form answer that
+/// includes the assistant call that asked the question, not just its result.
 ///
 /// AC-186: the cut only lands on fixed block marks (every ~`BLOCK_SHARE` of
 /// the budget, counted from the start of the history), so it moves once per
 /// block instead of every turn, and the «Se omitieron N» note with it.
-pub fn window(messages: Vec<Msg>, budget: usize) -> (Vec<Msg>, usize) {
-    let limit = (budget as f64 * WINDOW_SHARE) as usize;
-    if messages.len() <= 2 || estimate_tokens(&messages) <= limit {
-        return (messages, 0);
+pub fn window(messages: &[Msg], budget: usize, available: usize) -> anyhow::Result<(Vec<Msg>, usize)> {
+    let limit = ((budget as f64 * WINDOW_SHARE) as usize).min(available);
+    if messages.is_empty() || estimate_tokens(messages) <= limit {
+        return Ok((messages.to_vec(), 0));
     }
-    let first = messages[0].clone();
+    let learner = last_learner(messages);
+    // When the goal itself is the current input, it is pinned separately;
+    // older intermediate steps may leave, but never the latest tool batch.
+    let mut protected = if learner == 0 { messages.len() - 1 } else { learner };
+    while protected > 0 && messages[protected].role == "tool" {
+        protected -= 1;
+    }
+    let protected = protected.max(1);
+    let first = &messages[0];
     let mut start = messages.len();
-    let mut used = estimate_tokens(std::slice::from_ref(&first));
+    let mut used = estimate_tokens(std::slice::from_ref(first));
     while start > 1 {
         let cost = estimate_tokens(std::slice::from_ref(&messages[start - 1]));
         if used + cost > limit {
@@ -134,16 +149,31 @@ pub fn window(messages: Vec<Msg>, budget: usize) -> (Vec<Msg>, usize) {
         start += 1;
     }
     // The first block mark at or after the cut that fits; none: the tight cut.
-    if let Some(mark) = block_marks(&messages, budget).into_iter().find(|&m| m >= start) {
+    if let Some(mark) = block_marks(messages, budget).into_iter().find(|&m| m >= start && m <= protected) {
         start = mark;
     }
-    let dropped = start - 1;
-    if dropped == 0 {
-        return (messages, 0);
+    start = start.min(protected);
+    loop {
+        let dropped = start - 1;
+        let mut out = vec![first.clone()];
+        if dropped > 0 {
+            out.push(Msg::user(format!("<nota_app>Se omitieron {dropped} mensajes anteriores de esta sesión para no exceder el contexto. El plan, el diagnóstico y «Lo que pasó antes» en el estado resumen lo importante.</nota_app>"), None));
+        }
+        out.extend_from_slice(&messages[start..]);
+        if estimate_tokens(&out) <= available {
+            return Ok((out, dropped));
+        }
+        if start == protected {
+            // Do not reject a learner turn just to keep our own omission note.
+            if dropped > 0 {
+                out.remove(1);
+                if estimate_tokens(&out) <= available { return Ok((out, dropped)); }
+            }
+            anyhow::bail!("La consigna y el contexto necesario no entran completos en la ventana de este modelo. Probá con un fragmento más corto o elegí un modelo con más contexto.");
+        }
+        // The omission note can push an otherwise tight fit over the limit.
+        start = protected;
     }
-    let mut out = vec![first, Msg::user(format!("<nota_app>Se omitieron {dropped} mensajes anteriores de esta sesión para no exceder el contexto. El plan, el diagnóstico y «Lo que pasó antes» en el estado resumen lo importante.</nota_app>"), None)];
-    out.extend(messages.into_iter().skip(start));
-    (out, dropped)
 }
 
 /// Safe cut points (never a tool result, never the last message) each time the
@@ -275,13 +305,29 @@ mod tests {
             msgs.push(Msg::tool(&format!("c{i}"), "ok", None));
         }
         let total = estimate_tokens(&msgs);
-        let (out, dropped) = window(msgs.clone(), total); // budget = total → keep 60 %
+        let (out, dropped) = window(&msgs, total, total).unwrap(); // budget = total → keep 60 %
         assert!(dropped > 0);
         assert_eq!(out[0].content, msgs[0].content);
         assert!(out[1].content.as_deref().unwrap().contains(&format!("Se omitieron {dropped} mensajes")));
         assert_eq!(out[2].role, "assistant", "never starts with an orphan tool result");
         assert!(estimate_tokens(&out) <= (total as f64 * 0.62) as usize);
-        assert_eq!(window(msgs.clone(), total * 10).1, 0, "fits: nothing dropped");
+        assert_eq!(window(&msgs, total * 10, total * 10).unwrap().1, 0, "fits: nothing dropped");
+    }
+
+    #[test]
+    fn answer_and_its_question_survive_even_above_the_history_share() {
+        let mut msgs = vec![Msg::user("objetivo", None), Msg::user("viejo".repeat(400), None)];
+        msgs.push(assistant(vec![call("q1", "ask_question", json!({ "question": "¿por qué?" }))]));
+        let answer = "mi razonamiento ".repeat(150);
+        msgs.push(Msg::tool("q1", answer.clone(), Some(json!({ "kind": "answer" }))));
+        msgs.push(assistant(vec![call("r2", "recall", json!({ "query": "derivada" }))]));
+        msgs.push(Msg::tool("r2", "pendiente", None));
+        let (wire, dropped) = window(&msgs, 1000, 950).unwrap();
+        assert_eq!(dropped, 1);
+        assert_eq!(wire[2].tool_calls.as_ref().unwrap()[0].id, "q1");
+        assert_eq!(wire[3].content.as_deref(), Some(answer.as_str()));
+        assert_eq!(wire.last().unwrap().tool_call_id.as_deref(), Some("r2"));
+        assert!(window(&msgs, 1000, 550).is_err());
     }
 
     #[test]
@@ -294,7 +340,7 @@ mod tests {
             msgs.push(Msg::user(format!("pregunta {i} {}", "p".repeat(200)), None));
             msgs.push(assistant(vec![call(&format!("c{i}"), "record_finding", json!({ "concept": "z".repeat(600) }))]));
             msgs.push(Msg::tool(&format!("c{i}"), "ok", None));
-            let (out, dropped) = window(msgs.clone(), budget);
+            let (out, dropped) = window(&msgs, budget, budget).unwrap();
             assert!(estimate_tokens(&out) <= limit + 100, "the 60 % ceiling holds");
             assert_ne!(out[2].role, "tool", "still cut at a safe boundary");
             cuts.push(dropped);
@@ -303,8 +349,8 @@ mod tests {
         let tight = cuts.iter().filter(|&&d| d > 0).count();
         assert!(moves * 8 < tight, "the cut moves once per block ({moves} moves in {tight} turns over budget)");
         // Between moves, the kept history is the same prefix plus the new messages.
-        let (a, da) = window(msgs[..msgs.len() - 3].to_vec(), budget);
-        let (b, db) = window(msgs.clone(), budget);
+        let (a, da) = window(&msgs[..msgs.len() - 3], budget, budget).unwrap();
+        let (b, db) = window(&msgs, budget, budget).unwrap();
         if da == db {
             assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b[..a.len()]).unwrap());
         }

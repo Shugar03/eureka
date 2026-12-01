@@ -141,7 +141,7 @@ export function buildTranscript(s: Session): Item[] {
   const refs = new Map<number, LibraryRef>();
   for (const m of s.messages) {
     if (m.role !== "tool" || !m.tool_call_id) continue;
-    if (typeof m.content === "string" && m.content.startsWith("error:")) failed.add(m.tool_call_id);
+    if (typeof m.content === "string" && /^(error|ignorada):/.test(m.content)) failed.add(m.tool_call_id);
     if (m.meta?.kind === "answer" && m.meta.free) freeAnswers.add(m.tool_call_id);
     else if (m.meta?.kind === "answer") answers.set(m.tool_call_id, m.meta);
     else if (m.meta?.kind === "research") research.set(m.tool_call_id, m.meta);

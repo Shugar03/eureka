@@ -114,12 +114,12 @@ export function FolderButton({ onShared }: { onShared: (label: string) => void }
 /** What the message box says after sharing a folder. */
 export const sharedFolderText = (draft: string, label: string) => `${draft.trim() ? `${draft.trim()}\n\n` : ""}Te compartí la carpeta «${label}».`;
 
-export function AttachButton({ onFiles, disabled }: { onFiles: (f: FileList | null) => void; disabled?: boolean }) {
+export function AttachButton({ onFiles, disabled, label }: { onFiles: (f: FileList | null) => void; disabled?: boolean; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className="compose-btn" aria-label="Adjuntar archivos" title="Adjuntar: PDF, Word, PowerPoint, EPUB, texto o foto de apuntes" disabled={disabled} onClick={() => input.current?.click()}>
-        <Icon name="clip" size={19} />
+      <button type="button" className={`compose-btn${label ? " attach-labeled" : ""}`} aria-label={label ?? "Adjuntar archivos"} title="Adjuntar: PDF, Word, PowerPoint, EPUB, texto o foto de apuntes" disabled={disabled} onClick={() => input.current?.click()}>
+        <Icon name="clip" size={19} />{label}
       </button>
       <input
         ref={input}

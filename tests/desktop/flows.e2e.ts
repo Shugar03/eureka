@@ -5,7 +5,7 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { answer, finishProbe, pending, phase, planNode, startSession } from "../e2e/helpers.ts";
+import { answer, finishDerivative, finishProbe, pending, phase, planNode, showContext, startSession } from "../e2e/helpers.ts";
 import { dataDir, fakeProvider } from "./launch.ts";
 
 const sessionFiles = () => {
@@ -17,19 +17,23 @@ test("D-02 arco completo Medir → Planificar → Enseñar → Listo por el loop
   await fakeProvider.reset();
   await startSession(app, screen);
   await finishProbe(screen);
+  await showContext(screen, "Plan");
   await expect(phase(screen, "Enseñar")).toHaveAttribute("aria-current", "step");
+  await showContext(screen, "Plan");
   await expect(planNode(screen, "pendiente")).toHaveAttribute("data-status", "known");
 
   await answer(screen, { text: "se ve como una recta", confidence: 3 });
   await expect(pending(screen)).toHaveAttribute("data-purpose", "check", { timeout: 15_000 });
   await answer(screen, { option: "En una curva", confidence: 2 });
+  await showContext(screen, "Plan");
   await expect(planNode(screen, "tangente")).toHaveAttribute("data-status", "repair", { timeout: 15_000 });
-  await answer(screen, { option: "Tangente", confidence: 4 });
-  await expect(pending(screen)).toContainText("Última:", { timeout: 15_000 });
-  await answer(screen, { option: "6", confidence: 5 });
+  await answer(screen, { text: "Tangente", confidence: 4 });
+  await finishDerivative(screen);
 
+  await showContext(screen, "Plan");
   await expect(phase(screen, "Listo")).toHaveAttribute("aria-current", "step", { timeout: 15_000 });
   for (const id of ["limite", "tangente", "derivada"]) {
+    await showContext(screen, "Plan");
     await expect(planNode(screen, id)).toHaveAttribute("data-status", "understood");
   }
 
@@ -37,7 +41,7 @@ test("D-02 arco completo Medir → Planificar → Enseñar → Listo por el loop
   // The teacher's last request (reaching "done" also triggers the extractor's).
   const reqs = (await fakeProvider.requests()) as unknown as { tool_choice?: unknown; messages: { role: string; content?: string }[] }[];
   const last = reqs.filter((r) => !r.tool_choice).at(-1)!.messages;
-  expect(last.filter((m) => m.role === "tool" && m.content?.startsWith("Respuesta del aprendiz")).length).toBe(6);
+  expect(last.filter((m) => m.role === "tool" && m.content?.startsWith("Respuesta del aprendiz")).length).toBe(7);
   expect(last.some((m) => m.content?.includes("Confianza: 5/5"))).toBe(true);
 
   // Free question after finishing.
@@ -60,8 +64,9 @@ test("D-03 la sesión se guarda en disco y sobrevive a recargar la app", async (
   expect(saved.pending_question).toBeTruthy();
 
   await app.open("/"); // full reload: state comes back from Rust/disk
-  await screen.getByRole("navigation", "Navegación").getByRole("button", /qué es una derivada/).click();
+  await screen.getByRole("button", /Continuar donde dejaste/).click();
   await expect(pending(screen)).toContainText("Crece sin límite", { timeout: 15_000 });
+  await showContext(screen, "Diagnóstico");
   await expect(screen.getByTestId("findings")).toContainText("Pendiente");
   await expect(screen.getByTestId("answer").first()).toContainText("lo recuerdo");
 });
@@ -123,9 +128,11 @@ test("D-08 Ajustes reales: listar modelos, guardar key en disco sin mostrarla", 
   await app.open("/");
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
+  await screen.getByRole("button", /^Modelos y voz/).click();
   await screen.getByRole("button", "Listar modelos").first().click();
   await expect(screen.getByText("3 modelos encontrados.")).toBeVisible({ timeout: 10_000 });
 
+  await screen.getByRole("button", /^Proveedores/).click();
   await screen.getByLabel("API key de Proveedor falso").fill("sk-nueva-clave-123");
   await screen.getByRole("button", "Guardar").click();
   await expect(screen.getByText("Guardado.")).toBeVisible();

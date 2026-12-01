@@ -7,7 +7,7 @@
 import { expect } from "e2e";
 import type { Screen } from "e2e";
 import fc from "fast-check";
-import { GOAL, pending } from "./helpers.ts";
+import { GOAL, pending, showContext } from "./helpers.ts";
 
 type Action =
   | { kind: "answer"; option: number; confidence: number; thinking: boolean }
@@ -32,7 +32,8 @@ export const STEPS = Number(process.env.WALK_STEPS ?? 18);
 /** Domain invariants, read straight from the DOM. */
 async function checkInvariants(browser: { evaluate: <T>(fn: () => T) => Promise<T> }, screen: Screen, where: string) {
   const s = await browser.evaluate(() => {
-    const q = (sel: string) => [...document.querySelectorAll(sel)];
+    const page = document.querySelector(".work-page:not([hidden])")!;
+    const q = (sel: string) => [...page.querySelectorAll(sel)];
     const plan = q("[data-testid^='plan-']").filter((n) => n.getAttribute("data-status"));
     return {
       pending: q("[data-testid='question-pending']").length,
@@ -41,7 +42,7 @@ async function checkInvariants(browser: { evaluate: <T>(fn: () => T) => Promise<
       statuses: plan.map((n) => n.getAttribute("data-status")),
       findings: q("[data-testid='findings'] li").map((li) => li.textContent ?? ""),
       alerts: q("[role='alert']").map((a) => a.textContent ?? ""),
-      composerHint: document.querySelector("textarea[aria-label='Mensaje']")?.getAttribute("placeholder")?.includes("pregunta de arriba") ?? false,
+      composerHint: q(".composer button").some(b => b.textContent === "Hacer una consulta"),
       replacement: (document.body.textContent ?? "").includes("�"),
       theme: document.documentElement.dataset.theme,
       shellScroll: document.querySelector(".main")?.scrollTop ?? 0,
@@ -80,6 +81,7 @@ export async function walk(seed: number, { app, screen, browser }: Fixtures, tur
   await screen.getByRole("button", "Enviar").click();
   await expect(pending(screen)).toBeVisible({ timeout: 10_000 });
   await waitIdle(screen);
+  await showContext(screen);
 
   for (const [i, a] of actions.entries()) {
     const where = `semilla ${seed}, paso ${i + 1}: ${JSON.stringify(a)}`;
@@ -115,7 +117,7 @@ export async function walk(seed: number, { app, screen, browser }: Fixtures, tur
       case "reopen": {
         const before = await pending(screen).count();
         await screen.getByRole("button", "Volver a Sesiones").click();
-        await screen.getByRole("navigation", "Navegación").getByRole("button", new RegExp(GOAL)).click();
+        await screen.getByRole("button", `Trabajo: ${GOAL}`).click();
         await expect(screen.getByRole("list", "Fases")).toBeVisible();
         await waitIdle(screen);
         expect(await pending(screen).count(), `reabrir conserva la pregunta (${where})`).toBe(before);
@@ -139,7 +141,7 @@ export async function walk(seed: number, { app, screen, browser }: Fixtures, tur
       case "settings":
         await screen.getByRole("button", "Ajustes").click();
         await expect(screen.getByRole("heading", "Ajustes")).toBeVisible();
-        await screen.getByRole("navigation", "Navegación").getByRole("button", new RegExp(GOAL)).click();
+        await screen.getByRole("button", `Trabajo: ${GOAL}`).click();
         await waitIdle(screen);
         break;
     }

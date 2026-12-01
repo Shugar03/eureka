@@ -51,12 +51,13 @@ const Ctx = createContext<Value>({
 export const usePomodoro = () => useContext(Ctx);
 
 /** Screens call this so a finished focus block is logged with what they show. */
-export function useStudyContext(c: StudyContext | null) {
+export function useStudyContext(c: StudyContext | null, active = true) {
   const { setContext } = usePomodoro();
   useEffect(() => {
+    if (!active) return;
     setContext(c);
     return () => setContext(null);
-  }, [c?.kind, c?.id, c?.title]);
+  }, [c?.kind, c?.id, c?.title, active]);
 }
 
 const STATE_KEY = "la.pomodoro";

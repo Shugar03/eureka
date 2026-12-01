@@ -228,8 +228,18 @@ impl Background {
         self.done.lock().unwrap().entry(job.session_id.clone()).or_default().push((job.call_id.clone(), result));
     }
 
-    pub fn take_done(&self, session_id: &str) -> Vec<(String, ResearchResult)> {
-        self.done.lock().unwrap().remove(session_id).unwrap_or_default()
+    pub fn deliver(&self, session_id: &str, persist: impl FnOnce(Vec<(String, ResearchResult)>) -> Result<bool>) -> Result<bool> {
+        let Some(mut batch) = self.done.lock().unwrap().remove(session_id) else { return Ok(false) };
+        match persist(batch.clone()) {
+            Ok(changed) => Ok(changed),
+            Err(e) => {
+                let mut done = self.done.lock().unwrap();
+                let queued = done.entry(session_id.to_string()).or_default();
+                batch.append(queued);
+                *queued = batch;
+                Err(e)
+            }
+        }
     }
 
     pub fn is_live(&self, call_id: &str) -> bool {
@@ -569,8 +579,9 @@ mod tests {
         assert!(!bg.is_live("c1"));
         let mut s = crate::session::Session::new("x");
         s.messages.push(Msg::tool("c1", pending_text("¿Qué es la derivada?"), Some(pending_meta("¿Qué es la derivada?"))));
-        assert!(patch(&mut s, bg.take_done("s1")));
-        assert!(bg.take_done("s1").is_empty(), "handed over once");
+        assert!(bg.deliver("s1", |_| Err(anyhow!("could not save"))).is_err());
+        assert!(bg.deliver("s1", |batch| Ok(patch(&mut s, batch))).unwrap());
+        assert!(!bg.deliver("s1", |_| panic!("already committed")).unwrap());
         let m = s.messages.last().unwrap();
         assert!(m.content.as_deref().unwrap().starts_with("Investigación: ¿Qué es la derivada?"));
         let meta = m.meta.as_ref().unwrap();

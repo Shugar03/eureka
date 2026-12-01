@@ -1,6 +1,13 @@
 // Thin-stroke icons (24×24, currentColor) for the sidebar and quick actions.
 const PATHS = {
+  home: <path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  robot: (
+    <>
+      <rect x="4" y="7" width="16" height="13" rx="4" />
+      <path d="M12 7V3m-1.5 0h3M2 12v3m20-3v3M9 12v1m6-1v1m-5 3h4" />
+    </>
+  ),
   route: (
     <>
       <circle cx="6" cy="18" r="2.2" />
@@ -46,6 +53,12 @@ const PATHS = {
       <circle cx="12" cy="12" r="0.8" />
     </>
   ),
+  tomato: (
+    <>
+      <path d="M12 8C7 5.8 3 8.4 3 13c0 4.8 3.8 8 9 8s9-3.2 9-8c0-4.6-4-7.2-9-5Z" />
+      <path d="M12 8c-.3-2.3.5-4 2.1-5.2M7.6 6l4.4 2 4.4-2M8.8 10.5 12 8l3.2 2.5" />
+    </>
+  ),
   cards: (
     <>
       <rect x="3.5" y="7" width="13" height="12" rx="2" />
@@ -67,8 +80,8 @@ const PATHS = {
   ),
   gear: (
     <>
+      <path d="m10 3-.5 2.3-1.6.9-2.2-.7-2 3.4 1.7 1.6v2.9l-1.7 1.6 2 3.5 2.2-.7 1.6.9L10 21h4l.5-2.3 1.6-.9 2.2.7 2-3.5-1.7-1.6v-2.9l1.7-1.6-2-3.4-2.2.7-1.6-.9L14 3Z" />
       <circle cx="12" cy="12" r="3" />
-      <path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.5 1.5M16.5 16.5L18 18M18 6l-1.5 1.5M7.5 16.5L6 18" />
     </>
   ),
   search: (

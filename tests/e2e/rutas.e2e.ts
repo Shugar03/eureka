@@ -1,4 +1,5 @@
 // features/rutas.feature — AC-214..AC-217 (web, scripted backend).
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
@@ -22,10 +23,10 @@ test("AC-214..AC-217 pedir un roadmap arma una ruta investigada, se crea y se cu
   await expect(screen.getByRole("heading", "Vectores y matrices")).toBeVisible();
 
   // AC-217: «Mis rutas» and the home screen point to the next class.
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Mis rutas").click();
+  await goTo(screen, "Mis rutas");
   await screen.getByRole("button", /Machine Learning desde cero/).click();
   await expect(screen.getByRole("region", "Dónde estás")).toContainText(/Vas por la clase 1 de 7/i);
   await expect(screen.getByRole("list", "Clases de Bases matemáticas")).toContainText("Ya la sabías");
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Nueva sesión").click();
+  await goTo(screen, "Nueva sesión");
   await expect(screen.getByRole("region", "Tu ruta")).toContainText("Clase 1: Vectores y matrices");
 });

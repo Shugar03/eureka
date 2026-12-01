@@ -506,7 +506,6 @@ export type UiCommand =
   | { command: "pomodoro_start"; minutes: number }
   | { command: "pomodoro_pause" | "pomodoro_resume" | "pomodoro_skip" | "pomodoro_reset" }
   | { command: "set_theme"; theme: "dark" | "light" | "system" }
-  | { command: "set_wallpaper"; wallpaper: string }
   | { command: "set_accent"; accent: string }
   | { command: "set_sound"; enabled: boolean | null; tick_tock: boolean | null }
   | { command: "set_reminders"; stand_minutes: number | null; water_minutes: number | null }
@@ -516,7 +515,7 @@ export type UiCommand =
 
 export type AgentEvent =
   | { type: "text"; delta: string }
-  | { type: "ui"; command: UiCommand }
+  | { type: "ui"; command: UiCommand; receipt?: string }
   | { type: "activity"; label: string }
   | { type: "session"; session: Session }
   | { type: "error"; message: string }

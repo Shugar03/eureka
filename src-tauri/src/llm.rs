@@ -155,10 +155,12 @@ pub async fn stream_chat(
     cancelled: impl Fn() -> bool,
 ) -> Result<Completion> {
     let started = std::time::Instant::now();
-    let done = match &ep.subscription {
-        Some(sub) => stream_responses(ep, sub, system, messages, tools, tool_choice, on_text, cancelled).await,
-        None => stream_completions(ep, system, messages, tools, tool_choice, on_text, cancelled).await,
-    };
+    let done = crate::turn::wait(async {
+        match &ep.subscription {
+            Some(sub) => stream_responses(ep, sub, system, messages, tools, tool_choice, on_text, cancelled).await,
+            None => stream_completions(ep, system, messages, tools, tool_choice, on_text, cancelled).await,
+        }
+    }).await;
     // AC-186: every answered call is counted here, once (retries count again: they cost again).
     if let Ok(c) = &done {
         ep.usage.record(&ep.model, &ep.base_url, started.elapsed().as_millis() as u64, c.usage.clone());
@@ -253,6 +255,7 @@ async fn stream_completions(
     };
     let mut rerouted = 0;
     let resp = loop {
+        crate::turn::charge()?;
         let resp = send(&body)?.await.context("no se pudo conectar con el proveedor")?;
         if resp.status().is_success() {
             break resp;
@@ -364,6 +367,7 @@ async fn stream_responses(
     cancelled: impl Fn() -> bool,
 ) -> Result<Completion> {
     let body = responses_body(ep, system, messages, tools, tool_choice);
+    crate::turn::charge()?;
     let resp = client()?
         .post(url(&ep.base_url, "responses"))
         .bearer_auth(&ep.api_key)
@@ -394,6 +398,7 @@ async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response> {
 trait StreamEvents {
     fn push(&mut self, bytes: &[u8]) -> Result<Vec<String>>;
     fn is_done(&self) -> bool;
+    fn complete_at_eof(&self) -> bool { self.is_done() }
 }
 
 async fn pump(
@@ -405,7 +410,7 @@ async fn pump(
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         if cancelled() {
-            break;
+            return Err(crate::turn::Cancelled.into());
         }
         for t in parser.push(&chunk?)? {
             on_text(&t);
@@ -413,6 +418,13 @@ async fn pump(
         if parser.is_done() {
             break;
         }
+    }
+    // Flush a final SSE line even when the provider omitted the trailing newline.
+    if !parser.is_done() {
+        for t in parser.push(b"\n")? { on_text(&t); }
+    }
+    if !parser.complete_at_eof() {
+        return Err(crate::turn::Incomplete.into());
     }
     Ok(())
 }
@@ -501,6 +513,7 @@ pub struct SseParser {
     /// DeepSeek: on the `finish_reason` chunk).
     usage: Option<crate::usage::Usage>,
     pub done: bool,
+    finished_choice: bool,
 }
 
 impl SseParser {
@@ -526,13 +539,19 @@ impl SseParser {
             self.done = true;
             return Ok(None);
         }
-        let Ok(v) = serde_json::from_str::<Value>(data) else { return Ok(None) };
+        if data.is_empty() { return Ok(None); }
+        let v: Value = serde_json::from_str(data).context("evento incompleto del proveedor")?;
         if let Some(err) = v.get("error") {
             return Err(anyhow!("error del proveedor: {err}"));
         }
         // Before the delta: the usage chunk may have no choices at all.
         if let Some(u) = v.get("usage").and_then(crate::usage::parse) {
             self.usage = Some(u);
+        }
+        match v.pointer("/choices/0/finish_reason").and_then(Value::as_str) {
+            Some("stop" | "tool_calls" | "function_call") => self.finished_choice = true,
+            Some("length" | "content_filter") => return Err(crate::turn::Incomplete.into()),
+            _ => {}
         }
         let Some(delta) = v.pointer("/choices/0/delta") else { return Ok(None) };
         if let Some(tcs) = delta.get("tool_calls").and_then(Value::as_array) {
@@ -580,6 +599,7 @@ impl SseParser {
 }
 
 impl StreamEvents for SseParser {
+    fn complete_at_eof(&self) -> bool { self.done || self.finished_choice }
     fn push(&mut self, bytes: &[u8]) -> Result<Vec<String>> {
         SseParser::push(self, bytes)
     }
@@ -641,11 +661,10 @@ impl ResponsesParser {
     fn line(&mut self, line: &str) -> Result<Option<String>> {
         let Some(data) = line.strip_prefix("data:") else { return Ok(None) };
         let data = data.trim();
-        if data == "[DONE]" {
-            self.done = true;
-            return Ok(None);
-        }
-        let Ok(v) = serde_json::from_str::<Value>(data) else { return Ok(None) };
+        // A transport sentinel alone cannot confirm a completed Responses item.
+        if data == "[DONE]" { return Ok(None); }
+        if data.is_empty() { return Ok(None); }
+        let v: Value = serde_json::from_str(data).context("evento incompleto del proveedor")?;
         if let Some(err) = v.get("error") {
             return Err(anyhow!("error del proveedor: {err}"));
         }
@@ -697,6 +716,7 @@ impl ResponsesParser {
                 self.done = true;
                 Ok(None)
             }
+            "response.incomplete" => Err(crate::turn::Incomplete.into()),
             "response.failed" => {
                 let detail = v.pointer("/response/error").map(Value::to_string).unwrap_or_default();
                 Err(anyhow!("el proveedor no pudo completar la respuesta: {detail}"))

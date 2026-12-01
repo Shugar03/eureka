@@ -1,10 +1,11 @@
 // features/memoria.feature — «Lo que Eureka sabe de vos» (AC-199, AC-200), web build with the mock backend.
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 test("AC-199 ver la memoria por tipo, corregirla y borrar una observación", async ({ app, screen }) => {
   await app.open("/?withProfile&withMemory");
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi progreso").click({ timeout: 30_000 });
+  await goTo(screen, "Mi progreso");
   // AC-210: the memory is folded at the end of Mi progreso.
   await screen.getByText("Corregir lo que Eureka anotó").click();
   const me = screen.getByRole("region", "Lo que Eureka sabe de vos");
@@ -29,7 +30,7 @@ test("AC-199 ver la memoria por tipo, corregirla y borrar una observación", asy
 
 test("AC-200 exportar la memoria para Obsidian", async ({ app, screen }) => {
   await app.open("/?withProfile&withMemory");
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi progreso").click({ timeout: 30_000 });
+  await goTo(screen, "Mi progreso");
   // AC-210: the memory is folded at the end of Mi progreso.
   await screen.getByText("Corregir lo que Eureka anotó").click();
   const me = screen.getByRole("region", "Lo que Eureka sabe de vos");

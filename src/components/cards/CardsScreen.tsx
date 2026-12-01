@@ -18,7 +18,6 @@ interface Props {
 
 export function CardsScreen({ initialId, incoming = null, onIncomingDone = () => {} }: Props) {
   const [openId, setOpenId] = useState<string | null>(initialId);
-  useEffect(() => setOpenId(initialId), [initialId]);
   return openId ? <DeckView key={openId} id={openId} onBack={() => setOpenId(null)} /> : <DecksHome onOpen={setOpenId} incoming={incoming} onIncomingDone={onIncomingDone} />;
 }
 

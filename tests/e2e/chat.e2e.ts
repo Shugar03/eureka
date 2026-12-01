@@ -1,7 +1,7 @@
 // features/chat.feature — AC-89, AC-90, AC-120, AC-121, AC-122 (web, scripted backend).
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { pending, startSession } from "./helpers.ts";
+import { showContext, pending, startSession } from "./helpers.ts";
 
 test("AC-89 un saludo es solo una charla; pedir aprender arranca el método en la misma conversación", async ({ app, screen }) => {
   await app.open("/");
@@ -16,6 +16,7 @@ test("AC-89 un saludo es solo una charla; pedir aprender arranca el método en l
   await screen.getByRole("button", "Enviar").click();
   await expect(screen.getByText("Empezó a aprender: qué es una derivada")).toBeVisible({ timeout: 10_000 });
   await expect(pending(screen)).toContainText("pendiente 2", { timeout: 10_000 });
+  await showContext(screen, "Diagnóstico");
   await expect(screen.getByRole("heading", "Diagnóstico")).toBeVisible();
 });
 
@@ -24,13 +25,13 @@ test("AC-90 el asistente ofrece botones y recién pasa algo cuando los tocás", 
   await screen.getByLabel("Mensaje").fill("ayudame con un pomodoro");
   await screen.getByRole("button", "Enviar").click();
 
-  const pomo = screen.getByRole("region", "Pomodoro");
+  const clock = screen.getByRole("button", /^Abrir Pomodoro/);
   const offer = screen.getByRole("group", "Empezar un pomodoro de 25 min");
   await expect(offer).toContainText("el reloj arranca ahora", { timeout: 30_000 });
-  await expect(pomo.getByRole("button", "Iniciar foco")).toBeVisible();
+  await expect(clock).toHaveAttribute("data-running", "false");
 
   await offer.getByRole("button", "Empezar un pomodoro de 25 min").click();
-  await expect(pomo.getByRole("button", "Pausar")).toBeVisible();
+  await expect(clock).toHaveAttribute("data-running", "true");
   await expect(offer).toContainText("Pomodoro en marcha");
 
   await screen.getByRole("group", "Abrir la biblioteca").getByRole("button", "Abrir la biblioteca").click();
@@ -58,6 +59,7 @@ test("AC-121 con una pregunta pendiente se puede escribir libremente en el chat"
   await expect(pending(screen)).toContainText("pendiente 2");
 
   const box = screen.getByRole("textbox", "Mensaje");
+  await screen.getByRole("button", "Hacer una consulta").click();
   await expect(box).toHaveAttribute("placeholder", /Respondé la pregunta de arriba o escribí lo que quieras/);
   await box.fill("esperá, antes explicame qué es una pendiente");
   await screen.getByRole("button", "Enviar").click();
@@ -71,19 +73,20 @@ test("AC-121 con una pregunta pendiente se puede escribir libremente en el chat"
 test("AC-122 el asistente maneja el pomodoro, el tema y el sonido cuando se lo pedís", async ({ app, screen, browser }) => {
   await app.open("/");
   const pomo = screen.getByRole("region", "Pomodoro");
+  const clock = screen.getByRole("button", /^Abrir Pomodoro/);
   const html = () => browser.evaluate(() => document.documentElement.dataset.theme ?? null, null);
   await screen.getByLabel("Mensaje").fill("empezá un pomodoro de 40 min");
   await screen.getByRole("button", "Enviar").click();
-  await expect(pomo.getByRole("button", "Pausar")).toBeVisible({ timeout: 30_000 });
+  await expect(clock).toHaveAttribute("data-running", "true", { timeout: 30_000 });
   await expect(screen.getByText("Empezó un pomodoro de 40 min")).toBeVisible();
 
   await screen.getByRole("textbox", "Mensaje").fill("pausá el pomodoro");
   await screen.getByRole("button", "Enviar").click();
-  await expect(pomo.getByRole("button", "Seguir")).toBeVisible({ timeout: 10_000 });
+  await expect(clock).toHaveAttribute("data-running", "false", { timeout: 10_000 });
 
   await screen.getByRole("textbox", "Mensaje").fill("seguí con el pomodoro");
   await screen.getByRole("button", "Enviar").click();
-  await expect(pomo.getByRole("button", "Pausar")).toBeVisible({ timeout: 10_000 });
+  await expect(clock).toHaveAttribute("data-running", "true", { timeout: 10_000 });
 
   await screen.getByRole("textbox", "Mensaje").fill("poné el modo claro");
   await screen.getByRole("button", "Enviar").click();
@@ -92,6 +95,7 @@ test("AC-122 el asistente maneja el pomodoro, el tema y el sonido cuando se lo p
   await screen.getByRole("textbox", "Mensaje").fill("apagá el sonido");
   await screen.getByRole("button", "Enviar").click();
   await expect(screen.getByText("Apagó el sonido del pomodoro")).toBeVisible({ timeout: 10_000 });
+  await clock.click();
   await pomo.getByRole("button", "Ajustes del pomodoro").click();
   await expect(pomo.getByLabel("Sonido")).not.toBeChecked();
 });

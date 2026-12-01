@@ -22,6 +22,7 @@ test("AC-211 subir a releer no se deshace mientras escribe, e «Ir al final» vu
   await startSession(app, screen);
   await finishProbe(screen);
   // A free message: the answer streams in after it.
+  await screen.getByRole("button", "Hacer una consulta").click();
   await screen.getByRole("textbox", "Mensaje").fill("esperá, antes explicame qué es un límite con un ejemplo");
   await screen.getByRole("button", "Enviar").click();
   await scrollUp(browser);
