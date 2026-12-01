@@ -267,7 +267,7 @@ function SpeakingPanel({ language, level, code }: { language: string; level: str
             Otra consigna
           </button>
         </div>
-        <p className="speaking-task" data-testid="speaking-task">
+        <p className="speaking-task" data-testid="speaking-task" lang="en">
           {task}
         </p>
         <p className="muted small">Hablá 1 o 2 minutos, como en el examen. Se transcribe con tu modelo de voz (Ajustes → Voz) y el profesor corrige gramática, vocabulario y fluidez. La pronunciación se infiere de lo que la transcripción entendió.</p>

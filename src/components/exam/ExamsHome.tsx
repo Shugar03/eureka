@@ -122,9 +122,9 @@ export function ExamsHome({ onOpen, prefill = null }: { onOpen: (id: string) => 
       </header>
       <div className="practice-body">
         <section className={`card ${kind === "language" ? "is-language" : ""}`} aria-label="Nuevo examen">
-          <h2>{subject ? "Cursar una materia" : "Preparar un examen o certificación"}</h2>
+          <h2>{kind === "language" ? "Aprender un lenguaje de programación" : subject ? "Cursar una materia" : "Preparar un examen o certificación"}</h2>
           <div className="tabs" role="radiogroup" aria-label="Qué vas a preparar">
-            <button role="radio" aria-checked={!subject} className={!subject ? "is-active" : ""} onClick={() => setKind("certification")}>
+            <button role="radio" aria-checked={kind === "certification"} className={kind === "certification" ? "is-active" : ""} onClick={() => setKind("certification")}>
               Examen o certificación
             </button>
             <button role="radio" aria-checked={subject} className={subject ? "is-active" : ""} onClick={() => setKind("subject")}>
@@ -161,7 +161,7 @@ export function ExamsHome({ onOpen, prefill = null }: { onOpen: (id: string) => 
               </div>
             </div>
           )}
-          <p className="muted small">
+          <p className="muted small" hidden={kind === "language"}>
             {subject ? (
               <>
                 Pegá el <strong>programa</strong> de la materia (sus unidades y temas). Se arma una ruta de estudio por unidad, y después cargás tu horario de clases y la fecha del parcial o final.
@@ -186,7 +186,7 @@ export function ExamsHome({ onOpen, prefill = null }: { onOpen: (id: string) => 
             aria-label="Guía oficial del examen"
             rows={10}
           />
-          {notice && (
+          {kind !== "language" && notice && (
             <p className="muted small" role="status">
               {notice}
             </p>

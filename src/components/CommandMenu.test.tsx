@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRef, useState } from "react";
 import { CommandMenu, type Command } from "./CommandMenu";
 
 const setup = () => {
@@ -16,11 +17,92 @@ const setup = () => {
 };
 
 describe("CommandMenu", () => {
+  it.each(["{Escape}", "click"])("keeps focus inside and restores it after %s", async (close) => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return <><button onClick={() => setOpen(true)}>Abrir</button>{open && <CommandMenu commands={[]} onClose={() => setOpen(false)} />}</>;
+    }
+    render(<Harness />);
+    const trigger = screen.getByRole("button", { name: "Abrir" });
+    vi.spyOn(trigger, "getClientRects").mockReturnValue([new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList);
+    await userEvent.click(trigger);
+    const input = screen.getByRole("combobox");
+    expect(trigger).toHaveAttribute("inert");
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+    await userEvent.tab();
+    expect(input).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(input).toHaveFocus();
+    if (close === "click") await userEvent.click(screen.getByTestId("cmd-backdrop"));
+    else await userEvent.keyboard(close);
+    expect(trigger).not.toHaveAttribute("inert");
+    expect(trigger).toHaveFocus();
+  });
+
+  it.each(["hidden", "inert", "disabled", "no layout", "zero-size", "removed"])("uses the fallback when the opener is %s", async (unavailable) => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      const [opened, setOpened] = useState(false);
+      const fallback = useRef<HTMLButtonElement>(null);
+      return <>
+        <button ref={fallback}>Volver</button>
+        <div hidden={opened && unavailable === "hidden"} inert={opened && unavailable === "inert"}>
+          {!(opened && unavailable === "removed") && (
+            <button disabled={opened && unavailable === "disabled"} onClick={() => { setOpened(true); setOpen(true); }}>Abrir</button>
+          )}
+        </div>
+        {open && <CommandMenu commands={[]} onClose={() => setOpen(false)} fallback={fallback} />}
+      </>;
+    }
+    render(<Harness />);
+    const trigger = screen.getByRole("button", { name: "Abrir" });
+    const fallback = screen.getByRole("button", { name: "Volver" });
+    const rects = [new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList;
+    vi.spyOn(fallback, "getClientRects").mockReturnValue(rects);
+    if (unavailable !== "no layout") {
+      vi.spyOn(trigger, "getClientRects").mockReturnValue(unavailable === "zero-size" ? [new DOMRect()] as unknown as DOMRectList : rects);
+    }
+    await userEvent.click(trigger);
+    expect(screen.getByRole("combobox")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(fallback).toHaveFocus();
+  });
+
   it("focuses the input and groups results", () => {
     const { input } = setup();
     expect(input).toHaveFocus();
     expect(screen.getByText("Acciones")).toBeInTheDocument();
     expect(screen.getByText("Sesiones")).toBeInTheDocument();
+  });
+
+  it("restores focus to scrollable output without an explicit tabindex", async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return <div onKeyDown={(e) => {
+        if (e.ctrlKey && e.key === "k") setOpen(true);
+      }}>
+        <pre data-testid="output" style={{ maxHeight: 32, overflow: "auto" }}>{"line\n".repeat(10)}</pre>
+        {open && <CommandMenu commands={[]} onClose={() => setOpen(false)} />}
+      </div>;
+    }
+    render(<Harness />);
+    const output = screen.getByTestId("output");
+    vi.spyOn(output, "getClientRects").mockReturnValue([new DOMRect(0, 0, 100, 32)] as unknown as DOMRectList);
+    const focus = output.focus.bind(output);
+    vi.spyOn(output, "focus").mockImplementation(() => {
+      // jsdom doesn't implement Chromium's implicit focusability for scroll containers.
+      output.tabIndex = -1;
+      focus();
+      output.removeAttribute("tabindex");
+    });
+    output.focus();
+    expect(output).toHaveFocus();
+    expect(output).not.toHaveAttribute("tabindex");
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(screen.getByRole("combobox")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(output).toHaveFocus();
+    expect(output).not.toHaveAttribute("tabindex");
   });
 
   it("filters case-insensitively and runs the match with Enter", async () => {
@@ -45,6 +127,42 @@ describe("CommandMenu", () => {
     expect(input).toHaveAttribute("aria-activedescendant", "cmd-a");
     await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
     expect(input).toHaveAttribute("aria-activedescendant", "cmd-c");
+  });
+
+  it("scrolls to keyboard-selected commands while focus stays in the combobox", async () => {
+    const commands = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), label: `Comando ${i}`, group: "Acciones", run: vi.fn(),
+    }));
+    render(<CommandMenu commands={commands} onClose={() => {}} />);
+    const input = screen.getByRole("combobox");
+    const last = screen.getByRole("option", { name: "Comando 11" });
+    const scrollIntoView = vi.fn();
+    Object.assign(last, { scrollIntoView });
+    await userEvent.keyboard("{ArrowDown>11/}");
+    expect(last).toHaveAttribute("aria-selected", "true");
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    expect(input).toHaveFocus();
+  });
+
+  it("reveals and runs the first command after entering a broad filter from the bottom", async () => {
+    const commands = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), label: `Comando ${i}`, group: "Acciones", run: vi.fn(),
+    }));
+    render(<CommandMenu commands={commands} onClose={() => {}} />);
+    const input = screen.getByRole("combobox");
+    const first = screen.getByRole("option", { name: "Comando 0" });
+    const scrollIntoView = vi.fn();
+    Object.assign(first, { scrollIntoView });
+    await userEvent.keyboard("{ArrowDown>11/}");
+    expect(input).toHaveAttribute("aria-activedescendant", "cmd-11");
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    await userEvent.type(input, "c");
+    expect(screen.getAllByRole("option")).toHaveLength(12);
+    expect(input).toHaveAttribute("aria-activedescendant", "cmd-0");
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    expect(input).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(commands[0].run).toHaveBeenCalledOnce();
   });
 
   it("shows an empty state and Enter does nothing", async () => {

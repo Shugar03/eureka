@@ -4,6 +4,9 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+### Corregido
+- La cita y la paleta mantienen el foco, la confianza del diagnóstico responde a las flechas y los horarios nuevos se enfocan al agregarlos. Además, Exámenes muestra el modo correcto, el grafo respeta el movimiento reducido, Speaking identifica el idioma de la consigna, el botón de importar mazos se lee completo y Biblioteca indica qué consulta produjo los resultados.
+
 ## [0.12.0] - 2026-12-01
 
 ### Nuevo

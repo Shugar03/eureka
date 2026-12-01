@@ -208,7 +208,7 @@ function DecksHome({ onOpen, incoming, onIncomingDone }: { onOpen: (id: string) 
               </label>
             </>
           )}
-          <div className="row-between">
+          <div className="row-between deck-create-actions">
             {kind !== "manual" ? (
               <div className="tabs" role="radiogroup" aria-label="Cantidad de tarjetas">
                 {COUNTS.map((c) => (
@@ -234,12 +234,12 @@ function DecksHome({ onOpen, incoming, onIncomingDone }: { onOpen: (id: string) 
                 }}
               />
             </label>
-            <span id="deck-import-hint" className="muted small touch-hint">
-              Un mazo de Anki (.apkg o texto plano) o uno que te compartieron (.eureka).
-            </span>
             <button className="btn primary" disabled={busy || !ready} onClick={create}>
               {busy ? "Generando…" : kind === "manual" ? "Crear mazo" : "Generar mazo"}
             </button>
+            <span id="deck-import-hint" className="muted small touch-hint">
+              Un mazo de Anki (.apkg o texto plano) o uno que te compartieron (.eureka).
+            </span>
           </div>
         </section>
 

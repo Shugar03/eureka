@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, cardsApi } from "./api";
 import { listen } from "@tauri-apps/api/event";
 import { leftOutText, type PendingImport } from "./lib/deckImport";
@@ -33,7 +33,7 @@ import { CodeScreen, type CodeSeed } from "./components/code/CodeScreen";
 import { PomodoroWidget } from "./components/pomodoro/PomodoroWidget";
 import { Reminders } from "./components/Reminders";
 import { useStudyContext } from "./components/pomodoro/PomodoroContext";
-import { UpdateNotice } from "./components/UpdateNotice";
+import { UpdateNotice, useWhatsNew } from "./components/UpdateNotice";
 import { useHistoryBack } from "./lib/history";
 import "./App.css";
 import "./desk.css";
@@ -52,6 +52,7 @@ export default function App() {
 
 function AppShell() {
   const { setTheme, name, identity } = useWorkspace();
+  const { news, dismissNews } = useWhatsNew();
   const ui = useUiControl();
   const { active, tabs, dispatch } = useWorkTabs();
   const [hosts] = useState(() => new Map<number, HTMLElement>());
@@ -63,11 +64,16 @@ function AppShell() {
   const [palette, setPalette] = useState(false);
   // On a phone the sidebar is a drawer; choosing a screen closes it.
   const [drawer, setDrawer] = useState(false);
+  const drawerMenu = useRef<HTMLButtonElement>(null);
   const closeDrawer = useCallback(() => setDrawer(false), []);
   useEffect(closeDrawer, [route, closeDrawer]);
   // The palette opens on its own: Esc then closes only the palette.
-  const openPalette = () => {
+  const closeDrawerForPalette = useCallback(() => {
+    if (document.activeElement?.closest("#nav-drawer.is-open")) drawerMenu.current?.focus();
     setDrawer(false);
+  }, []);
+  const openPalette = () => {
+    closeDrawerForPalette();
     setPalette(true);
   };
 
@@ -160,13 +166,14 @@ function AppShell() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setDrawer(false);
+        if (document.querySelector(".quote-splash[aria-modal='true'], .whats-new[aria-modal='true']")) return;
+        closeDrawerForPalette();
         setPalette((p) => !p);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [closeDrawerForPalette]);
 
   const commands = useMemo<Command[]>(
     () => [
@@ -306,7 +313,7 @@ function AppShell() {
             }} home={home} search={openPalette} />
           <DeskRail route={route} open={setRoute} settings={() => settings()} />
         </>}
-        <NavDrawer open={drawer} onOpen={() => setDrawer(true)} onClose={closeDrawer} onSearch={openPalette}>
+        <NavDrawer open={drawer} onOpen={() => setDrawer(true)} onClose={closeDrawer} onSearch={openPalette} menuRef={drawerMenu}>
           {(classic || drawer) && <Sidebar
             sessions={sessions}
             activeId={route.name === "session" ? route.id : null}
@@ -405,10 +412,10 @@ function AppShell() {
         })}
         </main>
         <Reminders />
-        <UpdateNotice />
-        <QuoteSplash />
+        <UpdateNotice news={palette ? null : news ?? null} dismissNews={dismissNews} />
+        <QuoteSplash deferred={news !== null || palette} />
         {identity && !identity.onboarded && <Onboarding />}
-        {palette && <CommandMenu commands={commands} onClose={() => setPalette(false)} />}
+        {palette && <CommandMenu commands={commands} onClose={() => setPalette(false)} fallback={drawerMenu} />}
       </div>
     </>
   );

@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationNodeDatum } from "d3-force";
 import type { GraphView } from "../types";
+import { useAccessibility } from "./a11y/AccessibilityContext";
 
 interface Props {
   graph: GraphView;
@@ -36,6 +37,8 @@ export function wrap(text: string, width = 30): string[] {
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
 export function NeuronGraph({ graph, selected, onSelect, cross }: Props) {
+  const { a } = useAccessibility();
+  const reduceMotion = a.reduce_motion || still();
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 500 });
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
@@ -94,24 +97,29 @@ export function NeuronGraph({ graph, selected, onSelect, cross }: Props) {
       .force("collide", forceCollide<Neuron>((d) => radius(d) + 16));
     sim.current = s;
     let raf = 0;
-    if (still()) {
+    let firstFit: ReturnType<typeof setTimeout> | undefined;
+    if (reduceMotion) {
       s.stop();
       s.tick(300);
       setFrame((f) => f + 1);
-      if (!touched.current) fitRef.current();
     } else {
       s.on("tick", () => {
         if (!raf) raf = requestAnimationFrame(() => ((raf = 0), setFrame((f) => f + 1)));
       });
       s.on("end", () => !touched.current && fitRef.current());
       // A first fit as soon as the points spread out.
-      setTimeout(() => !touched.current && fitRef.current(), 600);
+      firstFit = setTimeout(() => !touched.current && fitRef.current(), 600);
     }
     return () => {
       s.stop();
       cancelAnimationFrame(raf);
+      clearTimeout(firstFit);
     };
-  }, [graph]);
+  }, [graph, reduceMotion]);
+
+  useEffect(() => {
+    if (reduceMotion && !touched.current) fitRef.current();
+  }, [graph, reduceMotion, size]);
 
   // What lights up: the chosen (or hovered) idea and its direct connections.
   const focus = selected ?? hover;
@@ -151,7 +159,7 @@ export function NeuronGraph({ graph, selected, onSelect, cross }: Props) {
         n.fx = n.x;
         n.fy = n.y;
       }
-      if (!still()) sim.current?.alphaTarget(0.3).restart();
+      if (!reduceMotion) sim.current?.alphaTarget(0.3).restart();
     }
   };
   const move = (e: React.PointerEvent) => {
@@ -171,7 +179,7 @@ export function NeuronGraph({ graph, selected, onSelect, cross }: Props) {
       const p = toWorld(e.clientX, e.clientY);
       n.fx = p.x;
       n.fy = p.y;
-      if (still()) {
+      if (reduceMotion) {
         n.x = p.x;
         n.y = p.y;
         setFrame((f) => f + 1);

@@ -1,13 +1,50 @@
 // Whole-app integration in jsdom: the real React tree + api.ts + IPC Channel,
 // against the scripted fake backend (the same one the web e2e use).
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { StrictMode } from "react";
+import { flushSync } from "react-dom";
 import App from "./App";
+import { CodeScreen } from "./components/code/CodeScreen";
+import { ProjectPanel } from "./components/code/ProjectPanel";
 import { PomodoroProvider } from "./components/pomodoro/PomodoroContext";
+import { resetQuotePrefsCache } from "./components/quotes/useQuotePrefs";
 import { install } from "./e2e/mockBackend";
 
 beforeAll(() => install());
+
+describe("Código", () => {
+  it("makes each nonempty console output a named Tab stop", async () => {
+    render(<CodeScreen seed={{ lang: "python", title: "Ejemplo", code: 'print("antes")\nx = 1/0' }} />);
+    await screen.findByText("Python 3.14.7");
+    expect(screen.queryByRole("region", { name: "Salida" })).not.toBeInTheDocument();
+    const execute = screen.getByRole("button", { name: "Ejecutar" });
+    await userEvent.click(execute);
+    const output = within(await screen.findByRole("region", { name: "Salida" }));
+    const stdout = output.getByRole("region", { name: "Resultado del programa" });
+    const stderr = output.getByRole("region", { name: "Diagnóstico del programa" });
+    expect(stdout).toHaveTextContent("antes");
+    expect(stderr).toHaveTextContent("ZeroDivisionError");
+    await userEvent.tab();
+    expect(stdout).toHaveFocus();
+    await userEvent.tab();
+    expect(stderr).toHaveFocus();
+  });
+
+  it("makes project diagnostics a named Tab stop even when tests pass", async () => {
+    render(<ProjectPanel lang="python" />);
+    await userEvent.type(screen.getByLabelText("Nombre del proyecto"), "Proyecto de prueba");
+    await userEvent.click(screen.getByRole("button", { name: "Crear desde plantilla" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Probar (tests)" }));
+    const output = within(await screen.findByRole("region", { name: "Salida del proyecto" }));
+    const stderr = output.getByRole("region", { name: "Diagnóstico del programa" });
+    expect(stderr).toHaveTextContent("Ran 2 tests");
+    expect(stderr).toHaveAttribute("tabindex", "0");
+    expect(output.queryByRole("region", { name: "Resultado del programa" })).not.toBeInTheDocument();
+  });
+});
 
 const pendingQuestion = () => screen.findByTestId("question-pending", {}, { timeout: 5000 });
 
@@ -45,6 +82,33 @@ describe("App (jsdom + fake backend)", () => {
 });
 
 describe("App shell", () => {
+  it("keeps the daily quote modal and does not open the palette behind it", async () => {
+    localStorage.setItem("la.quotes", JSON.stringify({ splash: true }));
+    resetQuotePrefsCache();
+    try {
+      render(<App />);
+      const quote = await screen.findByRole("dialog", { name: "Cita del día" });
+      const enter = within(quote).getByRole("button", { name: "Entrar" });
+      expect(enter).toHaveFocus();
+      expect(document.querySelector("main")).toHaveAttribute("inert");
+      await userEvent.tab({ shift: true });
+      expect(enter).toHaveFocus();
+      await userEvent.tab();
+      expect(enter).toHaveFocus();
+      await userEvent.keyboard("{Control>}k{/Control}");
+      expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).not.toBeInTheDocument();
+      await userEvent.click(within(quote).getByTestId("splash-quote"));
+      expect(quote).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(quote).not.toBeInTheDocument();
+      expect(document.querySelector("main")).not.toHaveAttribute("inert");
+    } finally {
+      localStorage.removeItem("la.quotes");
+      sessionStorage.removeItem("la.quoteSplashShown");
+      resetQuotePrefsCache();
+    }
+  });
+
   it("opens the palette with Ctrl+K and runs a command", async () => {
     render(<App />);
     await userEvent.keyboard("{Control>}k{/Control}");
@@ -56,6 +120,69 @@ describe("App shell", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Mi espacio" }));
     await userEvent.click(screen.getByRole("radio", { name: "Tema oscuro" }));
     expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("gives release notes the first Escape before opening the enabled daily quote", async () => {
+    const url = location.href;
+    history.replaceState(null, "", "?splash");
+    localStorage.setItem("la.quotes", JSON.stringify({ splash: true }));
+    resetQuotePrefsCache();
+    const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: typeof import("@tauri-apps/api/core").invoke } }).__TAURI_INTERNALS__;
+    const takeNews = vi.fn().mockReturnValueOnce({ version: "0.11.0", from: "0.10.0", notes: "Mejoras." }).mockReturnValue(null);
+    mockIPC((cmd, args) => cmd === "update_whats_new"
+      ? takeNews()
+      : invoke(cmd, args));
+    try {
+      render(<StrictMode><App /></StrictMode>);
+      const news = await screen.findByRole("dialog", { name: "Novedades de Eureka 0.11.0" });
+      const done = within(news).getByRole("button", { name: "Listo" });
+      expect(done).toHaveFocus();
+      expect(takeNews).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId("splash-quote")).not.toBeInTheDocument();
+      expect(document.querySelector("main")).toHaveAttribute("inert");
+      const notes = within(news).getByRole("region", { name: "Notas de la versión" });
+      await userEvent.tab();
+      expect(notes).toHaveFocus();
+      await userEvent.tab({ shift: true });
+      expect(done).toHaveFocus();
+      await userEvent.keyboard("{Control>}k{/Control}");
+      expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).not.toBeInTheDocument();
+      await userEvent.click(within(news).getByRole("heading"));
+      expect(news).toHaveFocus();
+      document.addEventListener("keydown", () => flushSync(() => {}), { once: true });
+      const atWindow = vi.fn(() => screen.queryByRole("dialog", { name: "Cita del día" }));
+      window.addEventListener("keydown", atWindow, { once: true });
+      fireEvent.keyDown(news, { key: "Escape", bubbles: true, cancelable: true });
+      expect(news).not.toBeInTheDocument();
+      const quote = await screen.findByRole("dialog", { name: "Cita del día" });
+      expect(atWindow).toHaveBeenCalledOnce();
+      expect(atWindow).toHaveReturnedWith(quote);
+      expect(within(quote).getByRole("button", { name: "Entrar" })).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(quote).not.toBeInTheDocument();
+      expect(document.querySelector("main")).not.toHaveAttribute("inert");
+    } finally {
+      install();
+      history.replaceState(null, "", url);
+      localStorage.removeItem("la.quotes");
+      sessionStorage.removeItem("la.quoteSplashShown");
+      resetQuotePrefsCache();
+    }
+  });
+
+  it("returns focus to the mobile menu toggle when the palette closes the drawer", async () => {
+    render(<App />);
+    const menu = screen.getByRole("button", { name: "Abrir menú" });
+    vi.spyOn(menu, "getClientRects").mockReturnValue([new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList);
+    await userEvent.click(menu);
+    const drawer = screen.getByRole("dialog", { name: "Menú" });
+    const search = within(drawer).getByRole("button", { name: "Buscar o ejecutar" });
+    vi.spyOn(search, "getClientRects").mockReturnValue([new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList);
+    await userEvent.click(search);
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("combobox", { name: "Buscar comando" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(menu).toHaveFocus();
   });
 
   it("routes to settings and back to where it was", async () => {

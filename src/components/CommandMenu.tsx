@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { keepFocusInside, useModalFocus } from "./a11y/useModalFocus";
 
 export interface Command {
   id: string;
@@ -8,24 +9,28 @@ export interface Command {
   run: () => void;
 }
 
-export function CommandMenu({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
+export function CommandMenu({ commands, onClose, fallback }: { commands: Command[]; onClose: () => void; fallback?: RefObject<HTMLElement | null> }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const backdrop = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useModalFocus(backdrop, input, true, fallback);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? commands.filter((c) => c.label.toLowerCase().includes(q)) : commands;
   }, [commands, query]);
 
-  useEffect(() => input.current?.focus(), []);
   // Escape closes even if focus left the input.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  useEffect(() => setIndex(0), [query]);
+  useLayoutEffect(() => {
+    list.current?.querySelectorAll('[role="option"]')[index]?.scrollIntoView?.({ block: "nearest" });
+  }, [index, results]);
 
   const pick = (c: Command | undefined) => {
     if (!c) return;
@@ -33,10 +38,18 @@ export function CommandMenu({ commands, onClose }: { commands: Command[]; onClos
     c.run();
   };
 
+  const move = (delta: number) => {
+    if (!results.length) return;
+    setIndex((i) => Math.max(0, Math.min(i + delta, results.length - 1)));
+  };
+
   let lastGroup = "";
   return (
-    <div className="cmd-backdrop" data-testid="cmd-backdrop" onMouseDown={onClose}>
-      <div className="cmd" role="dialog" aria-label="Paleta de comandos" onMouseDown={(e) => {
+    <div ref={backdrop} className="cmd-backdrop" data-testid="cmd-backdrop" onMouseDown={(e) => {
+      e.preventDefault();
+      onClose();
+    }}>
+      <div className="cmd" role="dialog" aria-modal="true" aria-label="Paleta de comandos" onKeyDown={keepFocusInside} onMouseDown={(e) => {
           e.stopPropagation();
           // Keep focus in the input so arrows/Enter/Escape keep working.
           if (e.target !== input.current) e.preventDefault();
@@ -46,7 +59,10 @@ export function CommandMenu({ commands, onClose }: { commands: Command[]; onClos
           ref={input}
           className="cmd-input"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setIndex(0);
+          }}
           placeholder="Escribí un comando o buscá una sesión…"
           aria-label="Buscar comando"
           role="combobox"
@@ -54,19 +70,16 @@ export function CommandMenu({ commands, onClose }: { commands: Command[]; onClos
           aria-controls="cmd-list"
           aria-activedescendant={results[index] ? `cmd-${results[index].id}` : undefined}
           onKeyDown={(e) => {
-            if (e.key === "ArrowDown") {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
-              setIndex((i) => Math.min(i + 1, results.length - 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setIndex((i) => Math.max(i - 1, 0));
+              move(e.key === "ArrowDown" ? 1 : -1);
             } else if (e.key === "Enter") {
               e.preventDefault();
               pick(results[index]);
             }
           }}
         />
-        <div className="cmd-list" id="cmd-list" role="listbox" aria-label="Resultados">
+        <div ref={list} className="cmd-list" id="cmd-list" role="listbox" aria-label="Resultados">
           {results.length === 0 && <p className="cmd-empty">Sin resultados</p>}
           {results.map((c, i) => {
             const header = c.group !== lastGroup ? (lastGroup = c.group) : null;
