@@ -117,6 +117,7 @@ test("AC-31 configurar la búsqueda sin mostrar la key", async ({ app, screen })
   await app.open("/?noSearch");
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
+  await screen.getByRole("button", "Búsqueda web").click();
   const box = screen.getByRole("region", "Búsqueda web");
   await expect(box.getByRole("button", "Quitar key de búsqueda")).toHaveCount(0);
   await box.getByLabel("URL de búsqueda").fill("https://buscador.example");

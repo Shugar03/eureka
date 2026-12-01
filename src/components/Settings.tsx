@@ -1,5 +1,5 @@
 import { FoldersSettings } from "./folders/FoldersSettings";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { api, backupApi, codeApi, errorText } from "../api";
 import { keepFile } from "../lib/saveFile";
 import { onPhone, thisDevice, yourDevice } from "../lib/platform";
@@ -19,6 +19,7 @@ import { QuickSetup } from "./QuickSetup";
 import { AboutEureka } from "./UpdateNotice";
 import { ModelPicker } from "./settings/ModelPicker";
 import { useAccessibility } from "./a11y/AccessibilityContext";
+import { Icon, type IconName } from "./Icon";
 
 interface ProviderDraft extends ProviderInput {
   has_key: boolean;
@@ -399,7 +400,18 @@ function ConnectionTab() {
   );
 }
 
+function AdvancedItem({ icon, title, hint, group, children }: { icon: IconName; title: string; hint: string; group: string; children: ReactNode }) {
+  return <details className="advanced-item" name={group}>
+    <summary role="button" aria-label={title}>
+      <Icon name={icon} size={20} /><span><strong>{title}</strong><small>{hint}</small></span>
+    </summary>
+    <div className="advanced-content">{children}</div>
+  </details>;
+}
+
 function ModelsTab() {
+  const group = useId();
+  const [task, setTask] = useState<keyof Roles>("teacher");
   const { refreshSpeech } = useAccessibility();
   const [view, setView] = useState<SettingsView | null>(null);
   const [providers, setProviders] = useState<ProviderDraft[]>([]);
@@ -459,14 +471,19 @@ function ModelsTab() {
     setProviders((ps) => [...ps, { id: `custom-${ps.length + 1}`, label: "Personalizado", base_url: "https://", api_key: "", has_key: false }]);
 
   return (
-    <div className="stack">
-      <section className="card">
-        <h2>Otro modelo para una tarea (opcional)</h2>
-        <p className="muted small">Normalmente alcanza con el modelo de «Conexión». Acá podés usar otro solo para una tarea; si lo dejás vacío, se usa el principal.</p>
-        {ROLE_INFO.map((r) => (
+    <div className="advanced-settings">
+      <p className="advanced-intro">Para empezar a estudiar alcanza con «Conexión». Abrí una opción solo si necesitás ajustarla.</p>
+      <section className="advanced-group">
+      <h2>Configuración de IA</h2>
+      <AdvancedItem icon="mic" title="Modelos y voz" hint="Elegí qué modelo enseña, corrige o transcribe tu voz." group={group}>
+        <label className="field"><span>Tarea</span>
+          <select value={task} onChange={e => setTask(e.target.value as keyof Roles)}>
+            {ROLE_INFO.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select>
+        </label>
+        {ROLE_INFO.filter(r => r.id === task).map((r) => (
           <div key={r.id} className="role-row">
             <div>
-              <strong>{r.label}</strong>
               <p className="muted small">{r.hint}</p>
               {(r.id === "teacher" || r.id === "prober") && (
                 <label className="muted small context-k">
@@ -484,24 +501,24 @@ function ModelsTab() {
                 </label>
               )}
             </div>
-            <select
+            <label className="field"><span>Proveedor</span><select
               aria-label={`Proveedor de ${r.label}`}
               value={roles[r.id].provider_id}
               onChange={(e) => setRole(r.id, e.target.value === LOCAL_SPEECH ? { provider_id: LOCAL_SPEECH, model: DEFAULT_LOCAL_SPEECH } : { provider_id: e.target.value })}
             >
-              <option value="">— proveedor —</option>
+              <option value="">{r.id === "teacher" ? "Elegir proveedor" : r.id === "speech" ? "Sin voz" : "Usar el principal"}</option>
               {r.id === "speech" && !onPhone() && <option value={LOCAL_SPEECH}>En esta PC</option>}
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.label}
                 </option>
               ))}
-            </select>
+            </select></label>
             {r.id === "speech" && roles.speech.provider_id === LOCAL_SPEECH ? (
               <LocalSpeech model={roles.speech.model} onModel={(model) => setRole("speech", { model })} onChanged={refreshSpeech} />
             ) : (
             <>
-            <ModelPicker label={`Modelo de ${r.label}`} value={roles[r.id].model} models={models[roles[r.id].provider_id] ?? []} onChange={(model) => setRole(r.id, { model })} placeholder="ej: anthropic/claude-sonnet-4.5" />
+            <div className="field"><span>Modelo</span><ModelPicker label={`Modelo de ${r.label}`} value={roles[r.id].model} models={models[roles[r.id].provider_id] ?? []} onChange={(model) => setRole(r.id, { model })} placeholder="ID del modelo" /></div>
             <button className="btn small" disabled={!roles[r.id].provider_id} onClick={() => fetchModels(roles[r.id].provider_id)}>
               Listar modelos
             </button>
@@ -514,26 +531,25 @@ function ModelsTab() {
             )}
           </div>
         ))}
-      </section>
+      </AdvancedItem>
 
-      <section className="card">
-        <h2>Proveedores</h2>
+      <AdvancedItem icon="robot" title="Proveedores" hint="Administrá los servicios, sus direcciones y tus claves de acceso." group={group}>
         <p className="muted small">
           Cualquier API compatible con OpenAI sirve. Las keys se guardan solo en tu PC, en <code>{view.data_dir}\auth.json</code>.
         </p>
         <p className="muted small">¿Usás OpenCode Go? Pegá tu key en su fila y elegí un modelo, por ejemplo <code>deepseek-v4.1-flash</code>, en «Conexión».</p>
         {providers.map((p, i) => (
           <div key={i} className="provider-row">
-            <input aria-label="Nombre" value={p.label} onChange={(e) => patch(i, { label: e.target.value })} />
-            <input aria-label="ID" value={p.id} onChange={(e) => patch(i, { id: e.target.value })} className="mono narrow" />
-            <input aria-label="URL base" value={p.base_url} onChange={(e) => patch(i, { base_url: e.target.value })} className="mono" />
-            <input
+            <label className="field">Nombre<input value={p.label} onChange={(e) => patch(i, { label: e.target.value })} /></label>
+            <label className="field">ID<input value={p.id} onChange={(e) => patch(i, { id: e.target.value })} className="mono" /></label>
+            <label className="field">URL base<input value={p.base_url} onChange={(e) => patch(i, { base_url: e.target.value })} className="mono" /></label>
+            <label className="field">Clave de acceso<input
               aria-label={`API key de ${p.label}`}
               type="password"
               value={p.api_key ?? ""}
               onChange={(e) => patch(i, { api_key: e.target.value, clear_key: false })}
               placeholder={p.has_key && !p.clear_key ? "•••••• guardada" : "API key"}
-            />
+            /></label>
             {p.has_key && !p.clear_key && (
               <button className="btn ghost small" onClick={() => patch(i, { clear_key: true, api_key: "" })}>
                 Quitar key
@@ -547,46 +563,48 @@ function ModelsTab() {
         <button className="btn small" onClick={addProvider}>
           + Agregar proveedor
         </button>
-      </section>
+      </AdvancedItem>
 
-      <section className="card" aria-label="Búsqueda web">
-        <h2>Búsqueda web</h2>
+      <AdvancedItem icon="globe" title="Búsqueda web" hint="Conectá un servicio para que Eureka investigue con fuentes." group={group}>
+        <section aria-label="Búsqueda web">
         <p className="muted small">
           Para que el profesor pueda investigar. Cualquier API compatible con Tavily (<code>POST /search</code>).
         </p>
         <div className="provider-row search-row">
-          <input aria-label="URL de búsqueda" className="mono" value={search.base_url} onChange={(e) => setSearch((s) => ({ ...s, base_url: e.target.value }))} />
-          <input
+          <label className="field">URL de búsqueda<input className="mono" value={search.base_url} onChange={(e) => setSearch((s) => ({ ...s, base_url: e.target.value }))} /></label>
+          <label className="field">Clave de acceso<input
             aria-label="API key de búsqueda"
             type="password"
             value={search.api_key}
             onChange={(e) => setSearch((s) => ({ ...s, api_key: e.target.value, clear_key: false }))}
             placeholder={view.search.has_key && !search.clear_key ? "•••••• guardada" : "API key"}
-          />
+          /></label>
           {view.search.has_key && !search.clear_key && (
             <button className="btn ghost small" onClick={() => setSearch((s) => ({ ...s, clear_key: true, api_key: "" }))}>
               Quitar key de búsqueda
             </button>
           )}
         </div>
-      </section>
-
-      <RuntimesSection />
-
-      <UsageSection />
-
-      <p className="muted small">Lo que Eureka sabe de vos y lo que recuerda de tus sesiones está en «Mi progreso».</p>
-
-      <RemindersSection />
-
-      <BackupSection />
-
-      <div className="row-end">
+        </section>
+      </AdvancedItem>
+      <div className="advanced-save row-end">
+        <span className="muted small">Guarda modelos, proveedores y búsqueda web.</span>
         {status && <span className="muted" role="status">{status}</span>}
         <button className="btn primary" onClick={save}>
           Guardar
         </button>
       </div>
+      </section>
+      <section className="advanced-group">
+        <h2>Herramientas de estudio</h2>
+        <AdvancedItem icon="calendar" title="Recordatorios" hint="Elegí cuándo recibir avisos de estudio y pausas." group={group}><RemindersSection /></AdvancedItem>
+        <AdvancedItem icon="code" title="Consola de código" hint="Revisá qué lenguajes se pueden ejecutar en tu equipo." group={group}><RuntimesSection /></AdvancedItem>
+      </section>
+      <section className="advanced-group">
+        <h2>Consumo y datos</h2>
+        <AdvancedItem icon="spark" title="Uso de IA" hint="Consultá tokens y costos por tarea o sesión." group={group}><UsageSection /></AdvancedItem>
+        <AdvancedItem icon="folder" title="Respaldo" hint="Guardá una copia de tus datos o restaurá una anterior." group={group}><BackupSection /></AdvancedItem>
+      </section>
     </div>
   );
 }

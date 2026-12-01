@@ -144,6 +144,7 @@ test("AC-60 importar y exportar con Anki, y respaldo completo", async ({ app, sc
 
   await nav(screen).getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
+  await screen.getByRole("button", "Respaldo").click();
   const backup = screen.getByRole("region", "Respaldo");
   await backup.getByRole("button", "Crear respaldo").click();
   await expect(backup.getByRole("status")).toContainText("Eureka-respaldo-");

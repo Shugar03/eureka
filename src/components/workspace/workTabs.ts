@@ -18,6 +18,8 @@ const titles: Record<Route["name"], string> = {
   settings: "Ajustes", study: "Estudiar", more: "Más",
 };
 export const routeTitle = (r: Route) => r.name === "code" && r.seed?.title ? r.seed.title : titles[r.name];
+// Destinations keep their state but don't compete with named work in the tab strip.
+export const isNamedWork = (r: Route) => r.name === "session" || (r.name === "code" && !!r.seed?.title);
 type Tab = { key: number; route: Route; visit: number };
 type State = { tabs: Tab[]; recent: number[]; next: number };
 type Action = { type: "open"; route: Route; restart?: boolean } | { type: "close"; key: number } | { type: "pick"; key: number };

@@ -55,9 +55,9 @@ test("AC-107 fijar, renombrar y archivar una sesión", async ({ app, screen }) =
 
   await row(screen, "tema renombrado").getByRole("button", "Archivar tema renombrado").click();
   await expect(row(screen, "tema renombrado")).toHaveCount(0);
-  await screen.getByRole("button", "Trabajo: Inicio").click();
+  await screen.getByRole("navigation", "Navegación").getByRole("button", "Inicio").click();
   await expect(screen.getByRole("button", /Continuar donde dejaste.*tema renombrado/)).toHaveCount(0);
-  await screen.getByRole("button", "Trabajo: Sesiones").click();
+  await screen.getByRole("navigation", "Navegación").getByRole("button", "Sesiones").click();
   await screen.getByRole("button", "Archivadas (1)").click();
   await expect(row(screen, "tema renombrado")).toHaveCount(1);
 });

@@ -121,7 +121,7 @@ export function Sidebar({ sessions, activeId, view, onHome, onOpen, onSettings, 
         {footer}
         {renderItem({ view: "settings", icon: "gear", label: "Ajustes", run: onSettings })}
         {onWorkspace && (
-          <button className="sb-profile" onClick={onWorkspace} title="Cambiar el fondo, el color, el tema y tu nombre">
+          <button className="sb-profile" onClick={onWorkspace} title="Cambiar el color de acento, el tema y tu nombre">
             <span className="sb-avatar" aria-hidden>
               {initial || <Icon name="sparkle" size={16} />}
             </span>

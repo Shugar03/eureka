@@ -10,7 +10,7 @@ import { AccessibilityProvider } from "./components/a11y/AccessibilityContext";
 import { useWorkspace, WorkspaceProvider } from "./components/workspace/WorkspaceContext";
 import { DeskBar, DeskIndex, DeskRail, DeskSessions } from "./components/workspace/DeskChrome";
 import { WorkPage } from "./components/workspace/WorkPage";
-import { routeTitle, useWorkTabs, type Route } from "./components/workspace/workTabs";
+import { isNamedWork, routeTitle, useWorkTabs, type Route } from "./components/workspace/workTabs";
 import { Onboarding } from "./components/Onboarding";
 import { useUiControl } from "./components/useUiControl";
 import { Sidebar } from "./components/Sidebar";
@@ -70,10 +70,6 @@ function AppShell() {
     setDrawer(false);
     setPalette(true);
   };
-  // The wallpaper only shows in full on the home screen; elsewhere it is a soft wash.
-  useEffect(() => {
-    document.documentElement.dataset.view = route.name === "home" ? "home" : "work";
-  }, [route.name]);
 
   const refresh = useCallback(() => {
     api
@@ -279,7 +275,7 @@ function AppShell() {
       },
       {
         id: "workspace",
-        label: "Mi espacio: fondo, color de acento y nombre",
+        label: "Mi espacio: color de acento y nombre",
         group: "Apariencia",
         run: () => settings("workspace"),
       },
@@ -301,10 +297,9 @@ function AppShell() {
 
   return (
     <>
-      <div className="wallpaper" aria-hidden />
       <div className={`shell ${classic ? "" : "desk"}`}>
         {!classic && <>
-          <DeskBar tabs={tabs.map(({ key, route: r }) => ({ key, title: r.name === "session" ? sessions.find(s => s.id === r.id)?.title ?? "Sesión" : routeTitle(r) }))}
+          <DeskBar customize={() => settings("workspace")} tabs={tabs.filter(t => isNamedWork(t.route)).map(({ key, route: r }) => ({ key, title: r.name === "session" ? sessions.find(s => s.id === r.id)?.title ?? "Sesión" : routeTitle(r) }))}
             active={active.key} pick={key => dispatch({ type: "pick", key })} close={key => {
               if (hosts.get(key)?.querySelector('[data-work-busy="true"]')) return window.alert("Terminá o detené la actividad antes de cerrar este trabajo.");
               dispatch({ type: "close", key });

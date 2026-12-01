@@ -16,7 +16,7 @@ Si este recorrido no resulta cómodo, el rediseño no está terminado.
 ## Anatomía de la ventana
 
 ```text
- Eureka    [ TP 2 · Listas ] [ Código ]  +             Buscar o ejecutar
+ Eureka    [ TP 2 · Listas ] [ bucles.py ]  +       Buscar o ejecutar   Tema
  ───────────────────────────────────────────────────────────────────────
  Inicio    Sesiones / TP 2 · Listas                        Ver plan
  Sesiones  ─────────────────────────────────────────────────────────────
@@ -97,6 +97,12 @@ secciones con nombre y descripción; Acompañamiento conserva acceso directo a
 ayuda, sin métricas ni recordatorios de productividad dentro de ese espacio.
 
 ## Las pestañas no son decoración
+
+La barra lateral navega entre destinos. Visitar Inicio, Biblioteca, Código o
+Ajustes no agrega una pestaña arriba. La cabecera se reserva para sesiones y
+trabajos de código con título; si no hay ninguno, no muestra una tira vacía.
+El selector Tema cambia entre claro, oscuro y sistema sin salir de la página,
+y lleva a Mi espacio para personalizar el color de acento.
 
 `AppShell` hoy muestra una ruta y `SessionView` se identifica por sesión. No
 convertir esto en varias copias ocultas de la app. Proponer un controlador de

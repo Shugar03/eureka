@@ -107,7 +107,18 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
         else if (e.type === "session") {
           setSession(e.session);
           setStreaming("");
-        } else if (e.type === "ui") hands.current.onUiCommand(e.command);
+        } else if (e.type === "ui") {
+          void (async () => {
+            let applied = false;
+            try {
+              await hands.current.onUiCommand(e.command);
+              applied = true;
+            } catch (err) {
+              setError(errorText(err));
+            }
+            if (e.receipt) await api.acknowledgeUi(e.receipt, applied);
+          })().catch(err => setError(errorText(err)));
+        }
         else if (e.type === "error") setError(e.message);
       };
       try {

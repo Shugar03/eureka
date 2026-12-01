@@ -2,7 +2,8 @@ import { useState } from "react";
 import { thisDevice } from "../lib/platform";
 import type { Identity } from "../types";
 import type { Theme } from "../lib/theme";
-import { greeting, PRESETS, sceneUrl } from "../lib/workspace";
+import { greeting } from "../lib/workspace";
+import { AccentPicker } from "./workspace/AccentPicker";
 import { validReminders } from "../lib/reminders";
 import { loadReminderSettings, saveReminderSettings } from "./Reminders";
 import { usePomodoro } from "./pomodoro/PomodoroContext";
@@ -31,7 +32,7 @@ const TITLE: Record<Step, string> = {
  * skipped; what is said here is used to talk to the person the way they asked.
  */
 export function Onboarding() {
-  const { identity, setIdentity, theme, setTheme, ws, update } = useWorkspace();
+  const { identity, setIdentity, theme, setTheme } = useWorkspace();
   const pomo = usePomodoro();
   const [i, setI] = useState(0);
   const [draft, setDraft] = useState<Identity>({ ...(identity ?? EMPTY_IDENTITY) });
@@ -84,7 +85,7 @@ export function Onboarding() {
         )}
         {step === "space" && (
           <>
-            <p className="muted">Que sea un lugar tuyo. Lo podés cambiar cuando quieras en Ajustes → Mi espacio, donde también elegís el color de acento o subís tu propia imagen.</p>
+            <p className="muted">Elegí el tema y el color de acento. Podés cambiarlos cuando quieras en Ajustes → Mi espacio.</p>
             <div className="tabs" role="radiogroup" aria-label="Luz">
               {THEMES.map((t) => (
                 <button key={t.id} role="radio" aria-checked={theme === t.id} className={theme === t.id ? "is-active" : ""} onClick={() => setTheme(t.id)}>
@@ -92,17 +93,7 @@ export function Onboarding() {
                 </button>
               ))}
             </div>
-            <div className="wp-grid onboarding-wp" role="radiogroup" aria-label="Fondos">
-              {PRESETS.map((p) => {
-                const on = ws.wallpaper.kind === "preset" && ws.wallpaper.id === p.id;
-                return (
-                  <button key={p.id} type="button" role="radio" aria-checked={on} className={`wp-tile ${on ? "is-selected" : ""}`} onClick={() => update({ wallpaper: { kind: "preset", id: p.id }, palette: [], accent: null })}>
-                    <span className="wp-thumb" style={{ backgroundImage: `url("${sceneUrl(p.id)}")` }} />
-                    <span className="wp-label">{p.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <AccentPicker />
           </>
         )}
         {step === "care" && (

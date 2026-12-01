@@ -90,7 +90,10 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
       <section className="home-main">
         <span className="eyebrow">{greeting(name)}</span>
         <h1 className="hero">¿Qué querés entender?</h1>
-        <p className="hero-sub">{desk ? "Traé una pregunta, un ejercicio o ese apunte que todavía no cierra." : "Contame qué querés aprender, preguntame lo que sea o pedime una mano para organizarte."}</p>
+        {desk && recent && <button type="button" className="desk-resume" onClick={() => onOpen(recent.id)}>
+          <Icon name="route" /><span><small>Continuar donde dejaste</small><strong>{recent.title}</strong></span><Icon name="arrow" />
+        </button>}
+        <p className="hero-sub">{desk ? "Traé una duda o un ejercicio. Partimos de lo que ya sabés y lo vemos paso a paso." : "Contame qué querés aprender, preguntame lo que sea o pedime una mano para organizarte."}</p>
         {configured && <NextClassCard onOpenSession={onOpen} />}
 
         {/* AC-158: one key is enough to start; the manual way stays in Ajustes. */}
@@ -121,12 +124,12 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
                 start();
               }
             }}
-            placeholder="Escribí un mensaje…"
+            placeholder={desk ? "Por ejemplo: sé calcular una derivada, pero ¿qué significa?" : "Escribí un mensaje…"}
             aria-label="Mensaje"
             autoFocus
           />
-          <AttachButton onFiles={attach.add} disabled={!!attach.working} />
-              <FolderButton onShared={(label) => setDraft((d) => sharedFolderText(d, label))} />
+          <AttachButton label={desk ? "Adjuntar apunte" : undefined} onFiles={attach.add} disabled={!!attach.working} />
+          <FolderButton onShared={(label) => setDraft((d) => sharedFolderText(d, label))} />
           <MicButton onText={(t) => setDraft((d) => (d.trim() ? `${d.trim()} ${t}` : t))} />
           <button className="btn primary" type="submit" disabled={!canSend}>
             Enviar
@@ -153,9 +156,6 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
           </div>
         )}
 
-        {desk && recent && <button className="desk-resume" onClick={() => onOpen(recent.id)}>
-          <Icon name="route" /><span><small>Continuar donde dejaste</small><strong>{recent.title}</strong></span><Icon name="arrow" />
-        </button>}
         {desk && <button className="desk-day-toggle" aria-expanded={dayOpen} onClick={() => showDay(!dayOpen)}><Icon name="calendar" />Tu día<span>{dayOpen ? "Ocultar resumen −" : "Ver resumen +"}</span></button>}
         {desk && onOpenExam && onOpenDeck && onOpenAgenda && <TodayPanel compact={!dayOpen} sessions={sessions.filter(s => !s.archived)} onOpenSession={onOpen} onOpenExam={onOpenExam} onOpenDeck={onOpenDeck} onOpenAgenda={onOpenAgenda} />}
         {(!desk || dayOpen) && <>

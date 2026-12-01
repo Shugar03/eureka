@@ -7,6 +7,7 @@ import { SessionList } from "../SessionList";
 import { usePomodoro } from "../pomodoro/PomodoroContext";
 import { PomodoroWidget } from "../pomodoro/PomodoroWidget";
 import { routeTitle, type Route } from "./workTabs";
+import { DeskTheme } from "./DeskTheme";
 
 type Destination = [Route, IconName, string];
 const groups: Record<"study" | "more", Destination[]> = {
@@ -48,24 +49,25 @@ function DeskClock() {
   const p = usePomodoro();
   const dialog = useRef<HTMLDialogElement>(null);
   return <><button className="desk-clock" onClick={() => dialog.current?.showModal()} aria-label={`Abrir Pomodoro: ${mmss(remaining(p.state, p.now))}`} data-running={p.state.running} title={p.state.running ? "Pomodoro en marcha" : "Controles de foco"}>
-    <Icon name="target" />{mmss(remaining(p.state, p.now))}
+    <Icon name="tomato" />{mmss(remaining(p.state, p.now))}
   </button><dialog className="desk-dialog" ref={dialog} aria-label="Controles de foco"><form method="dialog"><strong>Foco</strong><button autoFocus className="btn small">Cerrar</button></form><PomodoroWidget /></dialog></>;
 }
 
 export function DeskRail({ route, open, settings }: { route: Route; open: (r: Route) => void; settings: () => void }) {
-  const entries: [Route, IconName][] = [[{ name: "home" }, "plus"], [{ name: "sessions" }, "cards"], [{ name: "study" }, "pencil"], [{ name: "library" }, "book"], [{ name: "code", seed: null }, "code"], [{ name: "more" }, "menu"]];
+  const entries: [Route, IconName][] = [[{ name: "home" }, "home"], [{ name: "sessions" }, "cards"], [{ name: "study" }, "pencil"], [{ name: "library" }, "book"], [{ name: "code", seed: null }, "code"], [{ name: "more" }, "menu"]];
   return <nav className="desk-rail" aria-label="Navegación"><div className="desk-rail-main">{entries.map(([r, icon]) => {
     const group = r.name === "study" || r.name === "more" ? groups[r.name] : [];
     const active = route.name === r.name || group.some(([item]) => item.name === route.name) || (r.name === "sessions" && route.name === "session");
     return <button key={r.name} aria-current={active ? "location" : undefined} onClick={() => open(r)}><Icon name={icon} size={20} />{routeTitle(r)}</button>;
-  })}</div><div className="desk-rail-foot"><DeskClock /><button onClick={settings}><Icon name="gear" />Ajustes</button></div></nav>;
+  })}</div><div className="desk-rail-foot"><DeskClock /><button aria-current={route.name === "settings" ? "location" : undefined} onClick={settings}><Icon name="gear" />Ajustes</button></div></nav>;
 }
 
-export function DeskBar({ tabs, active, pick, close, home, search }: {
+export function DeskBar({ tabs, active, pick, close, home, search, customize }: {
+  customize: () => void;
   tabs: { key: number; title: string }[]; active: number; pick: (id: number) => void; close: (id: number) => void; home: () => void; search: () => void;
 }) {
-  return <header className="desk-bar"><span className="desk-wordmark"><img src={logo} alt="" />Eureka</span>
-    <nav className="desk-tabs" aria-label="Trabajos abiertos">{tabs.map(({ key, title }, i) =>
+  return <header className="desk-bar" data-has-work={tabs.length > 0}><span className="desk-wordmark"><img src={logo} alt="" />Eureka</span>
+    {tabs.length > 0 && <><nav className="desk-tabs" aria-label="Trabajos abiertos">{tabs.map(({ key, title }, i) =>
       <div key={key} className="desk-tab" data-active={active === key}>
         <button title={title} aria-label={`Trabajo: ${title}`} aria-current={active === key ? "page" : undefined} onClick={() => pick(key)}
           onKeyDown={e => {
@@ -76,12 +78,14 @@ export function DeskBar({ tabs, active, pick, close, home, search }: {
             pick(tabs[next].key);
             e.currentTarget.closest("nav")?.querySelectorAll<HTMLButtonElement>(".desk-tab > button:first-child")[next]?.focus();
           }}>{title}</button>
-        {tabs.length > 1 && <button className="desk-close" aria-label={`Cerrar trabajo: ${title}`} onClick={() => close(key)}>×</button>}
+        <button className="desk-close" aria-label={`Cerrar trabajo: ${title}`} onClick={() => close(key)}>×</button>
       </div>)}</nav>
-    <select className="desk-switch" aria-label="Trabajos abiertos" value={active} onChange={e => pick(Number(e.target.value))}>
+    <select className="desk-switch" aria-label="Trabajos abiertos" value={tabs.some(t => t.key === active) ? active : ""} onChange={e => pick(Number(e.target.value))}>
+      <option value="" disabled>Trabajos abiertos</option>
       {tabs.map(t => <option key={t.key} value={t.key}>{t.title}</option>)}</select>
-    <button className="desk-mobile-close" disabled={tabs.length < 2} onClick={() => close(active)} aria-label="Cerrar trabajo activo">×</button>
+    {tabs.some(t => t.key === active) && <button className="desk-mobile-close" onClick={() => close(active)} aria-label="Cerrar trabajo activo">×</button>}</>}
     <button className="desk-new" title="Nueva sesión" aria-label="Nueva sesión" onClick={home}><Icon name="plus" /></button>
     <div className="desk-command"><button className="desk-search" aria-label="Buscar o ejecutar" aria-keyshortcuts="Control+k Meta+k" onClick={search}><Icon name="search" /><span>Buscar o ejecutar</span></button><kbd aria-hidden="true">Ctrl K</kbd></div>
+    <DeskTheme customize={customize} />
   </header>;
 }

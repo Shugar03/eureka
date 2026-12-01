@@ -128,9 +128,11 @@ test("D-08 Ajustes reales: listar modelos, guardar key en disco sin mostrarla", 
   await app.open("/");
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
+  await screen.getByRole("button", "Modelos y voz").click();
   await screen.getByRole("button", "Listar modelos").first().click();
   await expect(screen.getByText("3 modelos encontrados.")).toBeVisible({ timeout: 10_000 });
 
+  await screen.getByRole("button", "Proveedores").click();
   await screen.getByLabel("API key de Proveedor falso").fill("sk-nueva-clave-123");
   await screen.getByRole("button", "Guardar").click();
   await expect(screen.getByText("Guardado.")).toBeVisible();
