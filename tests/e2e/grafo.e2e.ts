@@ -2,7 +2,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
-import { goTo, answer, finishProbe, phase, startSession } from "./helpers.ts";
+import { answer, finishDerivative, finishProbe, finishTangent, goTo, phase, showContext, startSession } from "./helpers.ts";
 
 const DERIVADA = "La derivada es la pendiente de la recta tangente";
 const PENDIENTE = "La pendiente mide cuánto sube una recta por cada paso a la derecha";
@@ -11,8 +11,9 @@ async function finishSession(app: App, screen: Screen, query = "") {
   await startSession(app, screen, "qué es una derivada", query);
   await finishProbe(screen);
   await answer(screen, { text: "una recta", confidence: 3 });
-  await answer(screen, { option: "En la tangente", confidence: 4 });
-  await answer(screen, { option: "6", confidence: 5 });
+  await finishTangent(screen);
+  await finishDerivative(screen);
+  await showContext(screen, "Plan");
   await expect(phase(screen, "Listo")).toHaveAttribute("aria-current", "step", { timeout: 10_000 });
 }
 
@@ -165,7 +166,7 @@ test("AC-176 neuronas: la vista por defecto, cada idea un punto que se elige y e
   await expect(screen.getByRole("complementary", "Detalle de la idea")).toContainText(DERIVADA);
   // The choice is remembered: back to depth, the next visit opens there.
   await view.getByRole("radio", "Por profundidad").click();
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Práctica").click();
+  await goTo(screen, "Práctica");
   await openGraph(screen);
   await expect(screen.getByRole("radiogroup", "Vista del grafo").getByRole("radio", "Por profundidad")).toHaveAttribute("aria-checked", "true");
 });

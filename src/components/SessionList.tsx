@@ -8,7 +8,7 @@ import { PHASES } from "../lib/transcript";
  * remembered), delete. Deleting keeps what was learned unless the person asks
  * to forget it too.
  */
-export function SessionList({ sessions, onOpen, onChanged }: { sessions: SessionSummary[]; onOpen: (id: string) => void; onChanged: () => void }) {
+export function SessionList({ sessions, onOpen, onChanged, onDeleted }: { sessions: SessionSummary[]; onOpen: (id: string) => void; onChanged: () => void; onDeleted?: (id: string) => void }) {
   const [showArchived, setShowArchived] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string; forget: boolean } | null>(null);
@@ -36,7 +36,10 @@ export function SessionList({ sessions, onOpen, onChanged }: { sessions: Session
     if (!deleting) return;
     const { id, forget } = deleting;
     setDeleting(null);
-    void act(() => api.deleteSession(id, forget));
+    void act(async () => {
+      await api.deleteSession(id, forget);
+      onDeleted?.(id);
+    });
   };
 
   if (!sessions.length) return null;

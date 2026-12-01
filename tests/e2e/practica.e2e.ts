@@ -2,24 +2,25 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
-import { goTo, answer, finishProbe, phase, startSession } from "./helpers.ts";
+import { answer, finishDerivative, finishProbe, finishTangent, goTo, phase, showContext, startSession } from "./helpers.ts";
 
 const DERIVADA = "La derivada es la pendiente de la recta tangente";
-const nav = (screen: Screen) => screen.getByRole("navigation", "Navegación");
+
 
 /** Finishes the derivative session so the graph has its 4 ideas. */
 async function withGraph(app: App, screen: Screen, query = "") {
   await startSession(app, screen, "qué es una derivada", query);
   await finishProbe(screen);
   await answer(screen, { text: "una recta", confidence: 3 });
-  await answer(screen, { option: "En la tangente", confidence: 4 });
-  await answer(screen, { option: "6", confidence: 5 });
+  await finishTangent(screen);
+  await finishDerivative(screen);
+  await showContext(screen, "Plan");
   await expect(phase(screen, "Listo")).toHaveAttribute("aria-current", "step", { timeout: 10_000 });
   await expect(screen.getByTestId("graph-banner")).toContainText("Guardado", { timeout: 10_000 });
 }
 
 async function newPractice(screen: Screen, idea = DERIVADA, count = "3 problemas") {
-  await nav(screen).getByRole("button", "Práctica").click();
+  await goTo(screen, "Práctica");
   await screen.getByRole("checkbox", idea).check();
   await screen.getByRole("radio", count).click();
   await screen.getByRole("button", /^Generar/).click();
@@ -28,7 +29,7 @@ async function newPractice(screen: Screen, idea = DERIVADA, count = "3 problemas
 
 test("AC-22 crear una práctica eligiendo ideas", async ({ app, screen }) => {
   await withGraph(app, screen);
-  await nav(screen).getByRole("button", "Práctica").click();
+  await goTo(screen, "Práctica");
   await expect(screen.getByRole("button", /^Generar/)).toBeDisabled();
   await screen.getByLabel("Filtrar ideas para practicar").fill("tangente");
   await expect(screen.getByRole("list", "Ideas").getByRole("checkbox")).toHaveCount(2);
@@ -41,7 +42,7 @@ test("AC-22 crear una práctica eligiendo ideas", async ({ app, screen }) => {
 
 test("AC-22 sin ideas no hay práctica", async ({ app, screen }) => {
   await app.open("/");
-  await nav(screen).getByRole("button", "Práctica").click();
+  await goTo(screen, "Práctica");
   await expect(screen.getByRole("heading", "Para problemas nuevos, primero necesitás ideas en el grafo")).toBeVisible();
   await screen.getByRole("button", "Ir al grafo").click();
   await expect(screen.getByRole("heading", "Grafo de conocimiento")).toBeVisible();

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ExamsHome } from "./exam/ExamsHome";
 import { ExamView } from "./exam/ExamView";
 import type { CodeSeed } from "./code/CodeScreen";
@@ -17,7 +17,6 @@ interface Props {
 
 export function ExamScreen({ initialId, onOpenSession, onChanged, onOpenDeck, onOpenCode, prefill = null }: Props) {
   const [openId, setOpenId] = useState<string | null>(initialId);
-  useEffect(() => setOpenId(initialId), [initialId]);
   return openId ? (
     <ExamView id={openId} onBack={() => setOpenId(null)} onOpenSession={onOpenSession} onChanged={onChanged} onOpenDeck={onOpenDeck} onOpenCode={onOpenCode} />
   ) : (

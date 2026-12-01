@@ -55,7 +55,22 @@ test("AC-107 fijar, renombrar y archivar una sesión", async ({ app, screen }) =
 
   await row(screen, "tema renombrado").getByRole("button", "Archivar tema renombrado").click();
   await expect(row(screen, "tema renombrado")).toHaveCount(0);
-  await expect(screen.getByRole("region", "Sesiones recientes")).not.toContainText("tema renombrado");
+  await screen.getByRole("navigation", "Navegación").getByRole("button", "Inicio").click();
+  await expect(screen.getByRole("button", /Continuar donde dejaste.*tema renombrado/)).toHaveCount(0);
+  await screen.getByRole("navigation", "Navegación").getByRole("button", "Sesiones").click();
   await screen.getByRole("button", "Archivadas (1)").click();
   await expect(row(screen, "tema renombrado")).toHaveCount(1);
+});
+
+test("AC-223 la mesa conserva la respuesta al alternar trabajos y cerrar no archiva la sesión", async ({ app, screen }) => {
+  await startSession(app, screen);
+  const draft = pending(screen).getByRole("textbox", "Tu respuesta");
+  await draft.fill("Por cada paso a la derecha");
+  await screen.getByRole("navigation", "Navegación").getByRole("button", "Código").click();
+  await expect(pending(screen)).toHaveCount(0);
+  await screen.getByRole("button", `Trabajo: ${GOAL}`).click();
+  await expect(draft).toHaveValue("Por cada paso a la derecha");
+  await screen.getByRole("button", `Cerrar trabajo: ${GOAL}`).click();
+  await screen.getByRole("navigation", "Navegación").getByRole("button", "Sesiones").click();
+  await expect(row(screen, GOAL)).toBeVisible();
 });

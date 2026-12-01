@@ -1,4 +1,5 @@
 // features/clases.feature — AC-150 (web, scripted backend): a course of Mi cursada with its study route.
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
@@ -17,8 +18,8 @@ function localDay(n: number) {
 
 test("AC-150 la materia arma su ruta, que apunta al próximo parcial y sigue al siguiente cuando se rinde", async ({ app, screen }) => {
   await app.open("/?panel");
-  const nav = screen.getByRole("navigation", "Navegación");
-  await nav.getByRole("button", "Mi cursada").click({ timeout: 30_000 });
+
+  await goTo(screen, "Mi cursada");
   const fisica = screen.getByTestId("course").filter({ hasText: "Física I" });
   await fisica.getByRole("button", "Armar la ruta de estudio de Física I").click();
 
@@ -31,7 +32,7 @@ test("AC-150 la materia arma su ruta, que apunta al próximo parcial y sigue al 
   await expect(screen.getByLabel("Fecha del examen")).toHaveValue(localDay(3));
 
   // Back in Mi cursada: the course shows its route; a final later on, and the first parcial done.
-  await nav.getByRole("button", "Mi cursada").click();
+  await goTo(screen, "Mi cursada");
   await expect(fisica.getByTestId("course-route")).toContainText("Ruta de estudio: Física I · apunta al");
   await screen.getByRole("button", "Agregar fecha").click();
   await screen.getByLabel("Título de la fecha").fill("Final de Física");

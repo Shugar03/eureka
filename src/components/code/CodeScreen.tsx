@@ -21,6 +21,7 @@ export interface CodeSeed {
 }
 
 interface Props {
+  active?: boolean;
   seed: CodeSeed | null;
 }
 
@@ -42,7 +43,7 @@ const saveDraft = (l: Lang, code: string) => {
 const LEVELS = ["básico", "medio", "avanzado"];
 
 /** AC-53…55: write, run and debug code; practice with exercises. */
-export function CodeScreen({ seed }: Props) {
+export function CodeScreen({ seed, active = true }: Props) {
   // The phone runs only SQL (SQLite comes inside Eureka), so it starts there.
   const first: Lang = seed?.lang ?? (onPhone() ? "sql" : "python");
   const [lang, setLang] = useState<Lang>(first);
@@ -69,7 +70,7 @@ export function CodeScreen({ seed }: Props) {
   const [reviewing, setReviewing] = useState(false);
   const [focus, setFocus] = useState("");
 
-  useStudyContext({ kind: "code", id: lang, title: `Programación: ${langLabel(lang)}` });
+  useStudyContext({ kind: "code", id: lang, title: `Programación: ${langLabel(lang)}` }, active);
 
   useEffect(() => {
     codeApi.runtimes().then(setRuntimes).catch(() => setRuntimes([]));
@@ -194,7 +195,7 @@ export function CodeScreen({ seed }: Props) {
 
   const summary = result ? runSummary(result) : null;
   return (
-    <div className="practice-screen">
+    <div className="practice-screen" data-work-busy={busy || asking || making || reviewing}>
       <header className="chat-head">
         <h1 className="chat-title">Código</h1>
       </header>

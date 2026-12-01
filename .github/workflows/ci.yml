@@ -112,6 +112,12 @@ jobs:
         run: if (-not (Test-Path dist)) { New-Item -ItemType Directory dist | Out-Null }
       - name: cargo test --lib (incluye token_budget)
         working-directory: src-tauri
+        env:
+          # AppData is deliberately not shareable. Use the runner's workspace
+          # for fixtures, and isolate the library timings from compiler tests.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          RUST_TEST_THREADS: "1"
         run: cargo test --lib --locked
       # Only main writes the cache: PR caches would evict it (10 GB per repo).
       - name: Guardar cache de cargo

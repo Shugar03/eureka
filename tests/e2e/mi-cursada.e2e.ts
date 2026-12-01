@@ -1,4 +1,5 @@
 // features/mi-cursada.feature — AC-99 … AC-103 (web, scripted backend).
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { Screen } from "e2e";
@@ -13,7 +14,7 @@ const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.g
 
 async function openCursada(app: import("e2e").App, screen: Screen, query = "") {
   await app.open(`/${query}`);
-  await nav(screen).getByRole("button", "Mi cursada").click({ timeout: 30_000 });
+  await goTo(screen, "Mi cursada");
   await expect(screen.getByRole("heading", "Mi cursada")).toBeVisible();
 }
 
@@ -138,9 +139,9 @@ test("AC-101 contárselo al asistente en el chat: arma una propuesta que se guar
   await expect(card).toContainText("2 materias y 2 fechas", { timeout: 30_000 });
   await expect(card).toContainText("Se guarda recién cuando lo confirmás");
   // Nothing is saved until the tap.
-  await nav(screen).getByRole("button", "Mi cursada").click();
+  await goTo(screen, "Mi cursada");
   await expect(screen.getByRole("region", "Armá tu cursada")).toBeVisible();
-  await nav(screen).getByRole("button", /este es mi horario/).click();
+  await screen.getByRole("button", /^Trabajo: .*este es mi horario/i).click();
 
   await screen.getByRole("region", "Propuesta para Mi cursada").getByRole("button", "Guardar en Mi cursada").click();
   await screen.getByRole("button", "Abrir Mi cursada").click();
@@ -154,7 +155,7 @@ test("AC-103 la Agenda muestra las clases y fechas de Mi cursada", async ({ app,
   await screen.getByRole("button", "Leer mi horario").click();
   await screen.getByRole("region", "Propuesta para Mi cursada").getByRole("button", "Guardar en Mi cursada").click({ timeout: 10_000 });
 
-  await nav(screen).getByRole("button", "Agenda").click();
+  await goTo(screen, "Agenda");
   const week = screen.getByRole("region", "Semana");
   await expect(week.getByRole("group", "Lunes")).toContainText("Análisis I");
   await expect(week.getByRole("group", "Martes")).toContainText("Física I");

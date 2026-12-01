@@ -6,13 +6,15 @@ use crate::session::{NodeStatus, Session};
 use crate::settings::{Provider, ProviderInput, Roles, SettingsInput};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[derive(Clone)]
 enum Reply {
     /// SSE events (one `data:` line each), then [DONE].
     Sse(Vec<Value>),
+    Truncated(Value),
+    Silent,
     Status(u16, &'static str),
     /// A plain JSON 200 (e.g. the search API).
     Json(Value),
@@ -74,6 +76,8 @@ async fn read_request(sock: &mut tokio::net::TcpStream) -> Option<Value> {
 
 fn render(reply: Reply) -> String {
     match reply {
+        Reply::Silent => unreachable!(),
+        Reply::Truncated(event) => format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\ndata: {event}\n\n"),
         Reply::Sse(events) => {
             let mut body = String::new();
             for e in events {
@@ -112,6 +116,11 @@ async fn fake(replies: Vec<Reply>) -> Fake {
                     let mut q = queue.lock().unwrap();
                     if q.len() > 1 { q.pop_front().unwrap() } else { q.front().unwrap().clone() }
                 };
+                if matches!(reply, Reply::Silent) {
+                    // Do not send even the response headers. Exit when the client cancels.
+                    let _ = sock.read(&mut [0u8; 1]).await;
+                    return;
+                }
                 let _ = sock.write_all(render(reply).as_bytes()).await;
                 let _ = sock.shutdown().await;
             });
@@ -166,7 +175,7 @@ fn new_session(st: &AppState) -> String {
 
 async fn run(st: &AppState, id: &str) -> (Result<()>, Vec<Value>) {
     let (ch, seen) = channel();
-    let r = run_turn(st, id, &ch, Arc::new(AtomicBool::new(false))).await;
+    let r = run_turn(st, id, &ch, watch::channel(false).0).await;
     let events = seen.lock().unwrap().clone();
     (r, events)
 }
@@ -325,8 +334,49 @@ async fn cancelled_turn_makes_no_request() {
     let (st, dir) = state(&f, true, "");
     let id = new_session(&st);
     let (ch, _) = channel();
-    run_turn(&st, &id, &ch, Arc::new(AtomicBool::new(true))).await.unwrap();
+    run_turn(&st, &id, &ch, watch::channel(true).0).await.unwrap();
     assert!(f.requests.lock().unwrap().is_empty());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn truncated_tool_stream_never_applies_even_valid_arguments() {
+    let f = fake(vec![Reply::Truncated(tool(0, "t1", "record_finding", json!({ "concept": "x", "level": "solid", "evidence": "e" })))]).await;
+    let (st, dir) = state(&f, true, "");
+    let id = new_session(&st);
+    assert!(run(&st, &id).await.0.unwrap_err().to_string().contains("se cortó"));
+    let s = st.sessions.load(&id).unwrap();
+    assert!(s.findings.is_empty() && s.messages.len() == 1);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn repeated_invalid_action_stops_after_one_repair_opportunity() {
+    let f = fake(vec![Reply::Sse(vec![tool(0, "q", "ask_question", json!({"question": ""}))])]).await;
+    let (st, dir) = state(&f, true, "");
+    let id = new_session(&st);
+    assert!(run(&st, &id).await.0.unwrap_err().to_string().contains("dos veces"));
+    assert_eq!(f.requests.lock().unwrap().len(), 2);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn stopping_silent_provider_does_not_wait_for_network_timeout() {
+    let f = fake(vec![Reply::Silent]).await;
+    let (st, dir) = state(&f, true, "");
+    let id = new_session(&st);
+    let stop = watch::channel(false).0;
+    let (ch, _) = channel();
+    let test = async {
+        let cancel = async {
+            while f.requests.lock().unwrap().is_empty() { tokio::time::sleep(std::time::Duration::from_millis(5)).await; }
+            stop.send_replace(true);
+        };
+        let (r, _) = tokio::join!(run_turn(&st, &id, &ch, stop.clone()), cancel);
+        r.unwrap();
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(4), test).await.unwrap();
+    assert_eq!(st.sessions.load(&id).unwrap().messages.len(), 1);
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -639,10 +689,14 @@ async fn research_runs_in_the_background_and_arrives_once() {
     // The worker runs it; a turn running in that session makes it wait.
     let jobs = st.research.take();
     assert_eq!(jobs.len(), 1);
-    st.running.lock().unwrap().insert(id.clone(), Arc::new(AtomicBool::new(false)));
+    st.running.lock().unwrap().insert(id.clone(), watch::channel(false).0);
     crate::research::run_job(&st, jobs[0].clone()).await;
     assert_eq!(st.sessions.load(&id).unwrap().messages.iter().find(|m| m.role == "tool").unwrap().meta.as_ref().unwrap()["pending"], true, "not written while the turn runs");
     st.running.lock().unwrap().remove(&id);
+    let blocked = dir.join("sessions").join(format!("{id}.json.tmp"));
+    std::fs::create_dir(&blocked).unwrap();
+    assert!(crate::agent::deliver_research(&st, &id, false).is_err());
+    std::fs::remove_dir(blocked).unwrap();
     assert!(crate::agent::deliver_research(&st, &id, false).unwrap());
     assert!(!crate::agent::deliver_research(&st, &id, false).unwrap(), "exactly once");
     {
@@ -1090,6 +1144,33 @@ async fn long_sessions_keep_a_rolling_summary_of_what_left_the_window() {
     let teacher = reqs[1]["messages"].as_array().unwrap();
     let state_msg = teacher.last().unwrap()["content"].as_str().unwrap();
     assert!(state_msg.contains("## Lo que pasó antes en esta sesión\n- Dijo que la derivada es un área"), "{state_msg}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn current_prompt_reaches_the_teacher_whole_or_no_request_is_sent() {
+    let f = fake(vec![Reply::Sse(vec![text("ok")])]).await;
+    let (st, dir) = state(&f, true, "");
+    let id = new_session(&st);
+    let mut s = st.sessions.load(&id).unwrap();
+    s.messages.push(Msg::user("contexto viejo", None));
+    // Above the default 60% history target but still within the full request.
+    let exercise = format!("Analizá este ejercicio: {} FIN", "x".repeat(140_000));
+    s.messages.push(Msg::user(&exercise, None));
+    st.sessions.save(&mut s).unwrap();
+    run(&st, &id).await.0.unwrap();
+    {
+        let requests = f.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0]["messages"].as_array().unwrap().iter().any(|m| m["role"] == "user" && m["content"].as_str() == Some(&exercise)));
+    }
+
+    let oversized = format!("Otro ejercicio: {}", "y".repeat(224_000));
+    s.messages.push(Msg::user(&oversized, None));
+    st.sessions.save(&mut s).unwrap();
+    assert!(run(&st, &id).await.0.unwrap_err().to_string().contains("no entran completos"));
+    assert_eq!(f.requests.lock().unwrap().len(), 1, "no summary or teacher request for the oversized turn");
+    assert_eq!(st.sessions.load(&id).unwrap().messages.last().unwrap().content.as_deref(), Some(oversized.as_str()));
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -1789,8 +1870,22 @@ async fn a_control_the_person_asked_for_reaches_the_screen_as_an_event_once_vali
     .await;
     let (st, dir) = state(&f, true, "");
     let id = new_chat(&st, "pausá el pomodoro y poné el modo claro");
-    let (r, events) = run(&st, &id).await;
+    let (ch, seen) = channel();
+    let acknowledge = async {
+        for (index, applied) in [(0, true), (1, false)] {
+            loop {
+                let receipt = seen.lock().unwrap().iter().filter(|e| e["type"] == "ui").nth(index).map(|e| e["receipt"].as_str().unwrap().to_string());
+                if let Some(receipt) = receipt {
+                    st.ui_receipts.lock().unwrap().remove(&receipt).unwrap().send(applied).unwrap();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        }
+    };
+    let (r, _) = tokio::join!(run_turn(&st, &id, &ch, watch::channel(false).0), tokio::time::timeout(std::time::Duration::from_secs(5), acknowledge));
     r.unwrap();
+    let events = seen.lock().unwrap();
     let ui: Vec<&Value> = events.iter().filter(|e| e["type"] == "ui").collect();
     assert_eq!(ui.len(), 2, "only the two valid ones reach the screen: {events:?}");
     assert_eq!(ui[0]["command"], json!({ "command": "pomodoro_pause" }));
@@ -1798,6 +1893,7 @@ async fn a_control_the_person_asked_for_reaches_the_screen_as_an_event_once_vali
     let s = st.sessions.load(&id).unwrap();
     let r = |id: &str| s.messages.iter().find(|m| m.tool_call_id.as_deref() == Some(id)).unwrap().content.clone().unwrap();
     assert_eq!(r("u1"), "ejecutado: pomodoro en pausa");
+    assert!(r("u2").starts_with("error:"));
     assert!(r("u3").starts_with("error:") && r("u3").contains("theme tiene que ser"), "{}", r("u3"));
     std::fs::remove_dir_all(dir).ok();
 }

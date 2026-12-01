@@ -49,15 +49,13 @@ export function describeUi(u: UiState): string {
   const p = u.pomodoro;
   const left = mmss(remaining(p, u.now));
   const pomo = p.running ? `corriendo, ${PHASE_LABEL[p.phase].toLowerCase()}, quedan ${left} (bloque ${p.done + 1} de ${u.pomodoroSettings.every})` : p.remainingMs === u.pomodoroSettings[p.phase] * 60_000 && p.done === 0 ? `quieto (${u.pomodoroSettings.focus} min de foco)` : `en pausa, ${PHASE_LABEL[p.phase].toLowerCase()}, quedan ${left}`;
-  const wp = u.workspace.wallpaper;
-  const wall = wp.kind === "preset" ? (PRESETS.find((x) => x.id === wp.id)?.label ?? wp.id) : wp.kind === "custom" ? "una imagen propia" : wp.kind === "none" ? "sin imagen" : "automático";
   const r = u.reminders;
   const rem = !r.enabled ? "apagados" : [r.stand && `pararse cada ${r.standMinutes} min`, r.water && `agua cada ${r.waterMinutes} min`].filter(Boolean).join(", ") || "sin avisos de pararse ni de agua";
   const a = u.accessibility;
   const acc = [a.text_size !== "normal" && `texto ${SIZE_LABEL[a.text_size]}`, a.spacing && "más espacio", a.reduce_motion && "sin animaciones", a.read_aloud && "lee en voz alta", a.easy_reading && "lectura fácil", a.literal && "lenguaje literal", a.short_steps && "pasos cortos", a.dictation && "dictado"].filter(Boolean).join(", ");
   return [
     `- Pomodoro: ${pomo}`,
-    `- Tema: ${THEME_LABEL[u.theme] ?? u.theme}; fondo: ${wall}; acento: ${u.workspace.accent ?? "el del fondo"}`,
+    `- Tema: ${THEME_LABEL[u.theme] ?? u.theme}; acento: ${u.workspace.accent ?? "automático"}`,
     `- Sonido del pomodoro: ${u.sound.enabled ? `activado${u.sound.tickTock ? " (con tic-tac)" : ""}` : "apagado"}`,
     `- Recordatorios: ${rem}`,
     ...(acc ? [`- Accesibilidad: ${acc}`] : []),
@@ -82,7 +80,7 @@ export function uiCommandLabel(a: Record<string, unknown>): string | null {
     case "set_wallpaper":
       return `Fondo: ${a.wallpaper === "auto" ? "automático" : a.wallpaper === "none" ? "sin imagen" : (PRESETS.find((x) => x.id === a.wallpaper)?.label ?? a.wallpaper)}`;
     case "set_accent":
-      return a.accent === "auto" ? "Acento: el color del fondo" : `Acento: ${a.accent}`;
+      return a.accent === "auto" ? "Acento automático" : `Acento: ${a.accent}`;
     case "set_sound":
       return a.enabled === false ? "Apagó el sonido del pomodoro" : a.enabled === true ? "Activó el sonido del pomodoro" : a.tick_tock === false ? "Quitó el tic-tac" : "Activó el tic-tac";
     case "set_reminders": {
