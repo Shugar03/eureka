@@ -402,7 +402,7 @@ function ConnectionTab() {
 
 function AdvancedItem({ icon, title, hint, group, children }: { icon: IconName; title: string; hint: string; group: string; children: ReactNode }) {
   return <details className="advanced-item" name={group}>
-    <summary role="button" aria-label={title}>
+    <summary role="button">
       <Icon name={icon} size={20} /><span><strong>{title}</strong><small>{hint}</small></span>
     </summary>
     <div className="advanced-content">{children}</div>

@@ -129,7 +129,7 @@ test("AC-09 agregar y quitar un proveedor personalizado", async ({ app, screen }
   await app.open("/");
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
-  await screen.getByRole("button", "Proveedores").click();
+  await screen.getByRole("button", /^Proveedores/).click();
   await screen.getByRole("button", "+ Agregar proveedor").click();
   await screen.getByLabel("Nombre").last().fill("Mi servidor");
   await screen.getByLabel("URL base").last().fill("https://llm.ejemplo.test/v1");
@@ -139,12 +139,12 @@ test("AC-09 agregar y quitar un proveedor personalizado", async ({ app, screen }
   await screen.getByRole("button", "Volver").click();
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
-  await screen.getByRole("button", "Proveedores").click();
+  await screen.getByRole("button", /^Proveedores/).click();
   await expect(screen.getByLabel("Nombre").last()).toHaveValue("Mi servidor");
-  await screen.getByRole("button", "Modelos y voz").click();
+  await screen.getByRole("button", /^Modelos y voz/).click();
   await expect(screen.getByLabel("Proveedor de Profesor")).toContainText("Mi servidor");
 
-  await screen.getByRole("button", "Proveedores").click();
+  await screen.getByRole("button", /^Proveedores/).click();
   await screen.getByRole("button", "Eliminar Mi servidor").click();
   await screen.getByRole("button", "Guardar").click();
   await expect(screen.getByText("Guardado.")).toBeVisible();
@@ -156,7 +156,7 @@ test("AC-09 AC-10 quitar la key del profesor vuelve a pedir configuración", asy
   await expect(screen.getByRole("region", "Conectar con una clave")).toBeHidden();
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
-  await screen.getByRole("button", "Proveedores").click();
+  await screen.getByRole("button", /^Proveedores/).click();
   await screen.getByRole("button", "Quitar key").click();
   await screen.getByRole("button", "Guardar").click();
   await expect(screen.getByText("Guardado.")).toBeVisible();

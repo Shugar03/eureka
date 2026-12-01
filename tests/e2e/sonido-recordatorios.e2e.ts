@@ -68,7 +68,7 @@ test("AC-98 aviso de pararte y de tomar agua, configurables desde Ajustes", asyn
   await app.open("/?fastReminders");
   await nav(screen).getByRole("button", "Ajustes").click({ timeout: 30_000 });
   await screen.getByRole("tab", "Avanzado").click(); // the reminders live in the Avanzado tab
-  await screen.getByRole("button", "Recordatorios").click();
+  await screen.getByRole("button", /^Recordatorios/).click();
   const rem = screen.getByRole("region", "Recordatorios");
   await expect(rem.getByLabel("Avisarme que me pare")).not.toBeChecked();
   await expect(rem.getByLabel("Minutos para pararme")).toBeDisabled();

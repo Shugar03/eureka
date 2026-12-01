@@ -12,7 +12,7 @@ beforeAll(() => install());
 describe("Settings › Avanzado (modelos)", () => {
   it("shows providers with key state and never the key", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Proveedores" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Proveedores/ }));
     const key = await screen.findByLabelText("API key de OpenRouter");
     expect(key).toHaveAttribute("type", "password");
     expect(key).toHaveAttribute("placeholder", "•••••• guardada");
@@ -22,7 +22,7 @@ describe("Settings › Avanzado (modelos)", () => {
 
   it("saves a new key and reports it", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Proveedores" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Proveedores/ }));
     await userEvent.type(await screen.findByLabelText("API key de OpenAI"), "sk-test");
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByText("Guardado.")).toBeInTheDocument();
@@ -32,7 +32,7 @@ describe("Settings › Avanzado (modelos)", () => {
 
   it("lists every model of the chosen provider, whatever is already typed", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Modelos y voz" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Modelos y voz/ }));
     await screen.findByLabelText("Proveedor de Profesor");
     await userEvent.click(screen.getAllByRole("button", { name: "Listar modelos" })[0]);
     expect(await screen.findByText("3 modelos encontrados.")).toBeInTheDocument();
@@ -46,7 +46,7 @@ describe("Settings › Avanzado (modelos)", () => {
 
   it("reports when a provider has no key", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Modelos y voz" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Modelos y voz/ }));
     await userEvent.selectOptions(await screen.findByLabelText("Proveedor de Profesor"), "anthropic");
     await userEvent.click(screen.getAllByRole("button", { name: "Listar modelos" })[0]);
     expect(await screen.findByText(/No se pudieron listar los modelos/)).toBeInTheDocument();
@@ -54,14 +54,14 @@ describe("Settings › Avanzado (modelos)", () => {
 
   it("disables listing models without a provider", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Modelos y voz" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Modelos y voz/ }));
     await userEvent.selectOptions(screen.getByLabelText("Tarea"), "prober");
     expect(screen.getByRole("button", { name: "Listar modelos" })).toBeDisabled();
   });
 
   it("adds and removes providers", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Proveedores" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Proveedores/ }));
     await screen.findByLabelText("API key de OpenRouter");
     const before = screen.getAllByLabelText("Nombre").length;
     await userEvent.click(screen.getByRole("button", { name: "+ Agregar proveedor" }));
@@ -173,7 +173,7 @@ describe("Settings › Accesibilidad: guardado", () => {
 describe("Settings › Voz en esta PC (AC-106)", () => {
   it("offers the local model only for Voz, shows the size, downloads it and can delete it", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Modelos y voz" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Modelos y voz/ }));
     await userEvent.selectOptions(screen.getByLabelText("Tarea"), "speech");
     const provider = await screen.findByLabelText("Proveedor de Voz");
     await userEvent.selectOptions(provider, "En esta PC");
@@ -191,7 +191,7 @@ describe("Settings › Voz en esta PC (AC-106)", () => {
 
   it("lists Parakeet v3 first and keeps a Whisper someone chose (AC-185)", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Modelos y voz" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Modelos y voz/ }));
     await userEvent.selectOptions(screen.getByLabelText("Tarea"), "speech");
     await userEvent.selectOptions(await screen.findByLabelText("Proveedor de Voz"), "En esta PC");
     const local = await screen.findByLabelText("Modelo de voz local");
@@ -206,7 +206,7 @@ describe("Settings › Voz en esta PC (AC-106)", () => {
 describe("Settings › Voz (AC-65)", () => {
   it("warns when the voice role has a text model, and stops when it is a transcription one", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Modelos y voz" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Modelos y voz/ }));
     await userEvent.selectOptions(screen.getByLabelText("Tarea"), "speech");
     const model = await screen.findByLabelText("Modelo de Voz");
     expect(screen.queryByRole("note")).toBeNull();
@@ -313,7 +313,7 @@ describe("Settings › Avanzado › Uso (AC-186)", () => {
 
   it("shows today, the last 7 days, the cached share, the tasks and the sessions", async () => {
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Uso de IA" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Uso de IA/ }));
     const uso = await screen.findByRole("region", { name: "Uso" });
     const totals = await within(uso).findByRole("table", { name: "Totales" });
     const today = within(totals).getByRole("row", { name: /Hoy/ });
@@ -329,7 +329,7 @@ describe("Settings › Avanzado › Uso (AC-186)", () => {
   it("says when nothing was recorded yet, and never invents a cost or a cache share", async () => {
     const spy = vi.spyOn(usageApi, "summary").mockResolvedValueOnce({ today: zero, week: zero, by_role: [], sessions: [], keep_days: 90 });
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Uso de IA" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Uso de IA/ }));
     expect(await screen.findByText("Todavía no hay llamadas registradas.")).toBeInTheDocument();
     expect(cachedShare({ ...zero, input: 100 })).toBe("—");
     expect(costText(zero)).toBe("—");
@@ -340,9 +340,9 @@ describe("Settings › Avanzado › Uso (AC-186)", () => {
   it("a failing read does not break the rest of the tab", async () => {
     const spy = vi.spyOn(usageApi, "summary").mockRejectedValueOnce("sin acceso");
     render(<Settings onBack={() => {}} initialTab="models" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Uso de IA" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Uso de IA/ }));
     expect(await screen.findByText("No pude leer el uso: sin acceso")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Proveedores" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Proveedores/ }));
     expect(screen.getByLabelText("API key de OpenRouter")).toBeInTheDocument();
     spy.mockRestore();
   });

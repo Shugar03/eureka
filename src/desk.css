@@ -36,7 +36,8 @@
 .desk-rail { grid-area: 2 / 1; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; padding: 8px 5px; overflow: auto; scrollbar-width: thin; }
 .desk-rail-main,.desk-rail-foot { display: grid; gap: 4px; }
 .desk-rail button:not(dialog button) { display: grid; place-items: center; gap: 4px; padding: 6px 1px; border-radius: 9px; font-size: 12px; min-height: 48px; }
-.desk-rail button[aria-current] { background: var(--accent-soft); color: var(--accent-ink); }
+.desk-rail button[aria-current] { background: var(--accent-soft); color: var(--text); }
+.desk-rail button[aria-current] .icon { color: var(--accent-ink); }
 .desk-clock { font-variant-numeric: tabular-nums; }
 .desk-theme { flex: none; border-inline-start: 1px solid var(--border); padding-inline-start: 8px; }
 .desk-theme .desk-theme-trigger { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 6px 8px; border-radius: 6px; }

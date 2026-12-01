@@ -124,7 +124,7 @@ test("AC-62 recordatorio antes de una clase y ajustes de recordatorios", async (
   await app.open("/?fastReminders");
   await nav(screen).getByRole("button", "Ajustes").click({ timeout: 30_000 });
   await screen.getByRole("tab", "Avanzado").click();
-  await screen.getByRole("button", "Recordatorios").click();
+  await screen.getByRole("button", /^Recordatorios/).click();
   const rem = screen.getByRole("region", "Recordatorios");
   await expect(rem.getByLabel("Minutos antes de cada clase")).toHaveValue("15");
   await rem.getByLabel("Minutos antes de cada clase").fill("10");

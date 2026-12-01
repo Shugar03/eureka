@@ -34,7 +34,7 @@ test("AC-92 la bienvenida pide lo básico por pasos, saluda por el nombre y no v
   await screen.getByRole("tab", "Mi espacio").click();
   await expect(screen.getByLabel("Tu nombre")).toHaveValue("Emanuel");
   await screen.getByRole("tab", "Avanzado").click(); // the reminders live in the Avanzado tab
-  await screen.getByRole("button", "Recordatorios").click();
+  await screen.getByRole("button", /^Recordatorios/).click();
   await expect(screen.getByLabel("Avisarme que me pare")).toBeChecked();
   await expect(screen.getByLabel("Minutos para pararme")).toHaveValue("25");
   await expect(screen.getByLabel("Avisarme que tome agua")).toBeChecked();

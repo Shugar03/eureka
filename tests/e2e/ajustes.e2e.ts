@@ -33,7 +33,7 @@ test("AC-09 guardar una API key nunca la vuelve a mostrar", async ({ app, screen
   await app.open("/?unconfigured");
   await screen.getByRole("button", "Prefiero configurarlo a mano en Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
-  await screen.getByRole("button", "Proveedores").click();
+  await screen.getByRole("button", /^Proveedores/).click();
 
   const key = screen.getByLabel("API key de OpenRouter");
   await key.fill("sk-or-test-123");
@@ -97,7 +97,7 @@ test("NF-21 el tamaño de contexto del profesor se guarda", async ({ app, screen
   await app.open("/");
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
-  await screen.getByRole("button", "Modelos y voz").click();
+  await screen.getByRole("button", /^Modelos y voz/).click();
   const ctx = screen.getByLabel("Contexto de Profesor (miles de tokens)");
   await expect(ctx).toHaveValue("");
   await ctx.fill("200");
@@ -106,7 +106,7 @@ test("NF-21 el tamaño de contexto del profesor se guarda", async ({ app, screen
   await goTo(screen, "Nueva sesión");
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
-  await screen.getByRole("button", "Modelos y voz").click();
+  await screen.getByRole("button", /^Modelos y voz/).click();
   await expect(screen.getByLabel("Contexto de Profesor (miles de tokens)")).toHaveValue("200");
 });
 
@@ -114,7 +114,7 @@ test("AC-186 Avanzado muestra el uso de tokens de hoy, de la semana, por tarea y
   await app.open("/");
   await screen.getByRole("button", "Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
-  await screen.getByRole("button", "Uso de IA").click();
+  await screen.getByRole("button", /^Uso de IA/).click();
 
   const uso = screen.getByRole("region", "Uso");
   await expect(uso).toBeVisible();

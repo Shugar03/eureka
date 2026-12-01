@@ -29,12 +29,13 @@ export function ChatTab({ view, onView }: { view: CompanionView; onView: (v: Com
     const t = text.trim();
     if (!t || pending) return;
     setPending(t);
+    setDraft("");
     setError(null);
     setNotice(null);
     try {
       onView(await companionApi.send(t));
-      setDraft("");
     } catch (e) {
+      setDraft(current => current || text);
       setError(errorText(e));
     } finally {
       setPending(null);
