@@ -876,6 +876,11 @@ export function install() {
         return params.has("whatsNew") ? { version: "0.1.0", from: "0.0.9", notes: UPDATE_NOTES } : null;
       case "get_settings":
         return settingsView();
+      case "chatgpt_status":
+        return null;
+      case "select_teacher":
+        store.settings.roles.teacher = clone(args.teacher as SettingsInput["roles"]["teacher"]);
+        return null;
       case "save_settings": {
         const input = args.input as SettingsInput;
         for (const p of input.providers) {

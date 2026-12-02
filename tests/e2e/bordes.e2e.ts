@@ -169,6 +169,7 @@ test("AC-09 AC-10 quitar la key del profesor vuelve a pedir configuración", asy
 test("AC-12 guardar un prompt sin cambios está deshabilitado", async ({ app, screen }) => {
   await app.open("/");
   await screen.getByRole("button", "Ajustes").click();
+  await screen.getByRole("tab", "Avanzado").click();
   await screen.getByRole("checkbox", /Modo avanzado/).check();
   await screen.getByRole("tab", "Prompts").click();
   await screen.getByRole("button", "Fase Medir").click();

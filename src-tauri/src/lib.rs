@@ -168,6 +168,11 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 #[tauri::command]
+fn select_teacher(state: State<'_, AppState>, teacher: settings::ModelRef) -> CmdResult<()> {
+    state.settings.select_teacher(teacher).map_err(err)
+}
+
+#[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> SettingsView {
     state.settings.view()
 }
@@ -1024,8 +1029,8 @@ async fn find_exam_guide(state: State<'_, AppState>, name: String) -> CmdResult<
 // ── Carpetas de trabajo (AC-219..AC-222) ──
 
 #[tauri::command]
-fn folders_list(state: State<'_, AppState>) -> Vec<folders::Folder> {
-    state.folders.all()
+fn folders_list(state: State<'_, AppState>) -> CmdResult<Vec<folders::Folder>> {
+    state.folders.all().map_err(err)
 }
 
 /// AC-219: the folder comes from a dialog opened here, never from a path the page sends.
@@ -1504,13 +1509,25 @@ fn chatgpt_disconnect(state: State<'_, AppState>) -> CmdResult<()> {
     state.accounts.remove(oauth::PROVIDER_ID).map_err(err)
 }
 
+#[derive(serde::Serialize)]
+struct CatalogError {
+    kind: &'static str,
+    message: String,
+}
+
+impl From<anyhow::Error> for CatalogError {
+    fn from(e: anyhow::Error) -> Self {
+        Self { kind: if e.is::<oauth::Reconnect>() { "reconnect" } else { "unavailable" }, message: e.to_string() }
+    }
+}
+
 /// The models the connected account may use. A ChatGPT subscription does not
 /// serve the provider's `/models`, and the list depends on the plan, so it is
 /// read from the account itself instead of from Settings.
 #[tauri::command]
-async fn chatgpt_models(state: State<'_, AppState>) -> CmdResult<Vec<llm::ModelInfo>> {
-    let account = state.accounts.get(oauth::PROVIDER_ID).ok_or_else(|| "No hay una cuenta de ChatGPT conectada.".to_string())?;
-    let account = agent::valid_account(&state, oauth::PROVIDER_ID, account).await.map_err(err)?;
+async fn chatgpt_models(state: State<'_, AppState>) -> Result<Vec<llm::ModelInfo>, CatalogError> {
+    let account = state.accounts.get(oauth::PROVIDER_ID).ok_or_else(|| CatalogError { kind: "reconnect", message: "Volvé a conectar ChatGPT.".into() })?;
+    let account = agent::valid_account(&state, oauth::PROVIDER_ID, account).await?;
     let ep = llm::Endpoint {
         base_url: oauth::API_BASE.to_string(),
         api_key: account.access,
@@ -1521,7 +1538,7 @@ async fn chatgpt_models(state: State<'_, AppState>) -> CmdResult<Vec<llm::ModelI
         usage: Default::default(),
         quick: false,
     };
-    llm::list_chatgpt_models(&ep).await.map_err(err)
+    Ok(llm::list_chatgpt_models(&ep).await?)
 }
 
 // ── Token usage (AC-186): read here, never sent anywhere ──
@@ -1771,6 +1788,7 @@ pub fn run() {
             update_whats_new,
             fetch_document,
             get_settings,
+            select_teacher,
             save_settings,
             chatgpt_status,
             chatgpt_connect,

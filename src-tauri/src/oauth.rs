@@ -16,6 +16,17 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
+#[derive(Debug)]
+pub struct Reconnect;
+
+impl std::fmt::Display for Reconnect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ChatGPT no aceptó la sesión. En Ajustes → Conexión, elegí «Reconectar ChatGPT».")
+    }
+}
+
+impl std::error::Error for Reconnect {}
+
 pub const ISSUER: &str = "https://auth.openai.com";
 pub const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 /// Where a ChatGPT subscription is actually served: not `api.openai.com`,
@@ -220,9 +231,20 @@ async fn post_tokens(params: &[(&str, &str)]) -> Result<Tokens> {
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
+        if params.contains(&("grant_type", "refresh_token")) && refresh_rejected(status, &body) {
+            return Err(Reconnect.into());
+        }
         bail!("OpenAI rechazó el inicio de sesión ({status}): {}", error_hint(&body));
     }
     resp.json().await.context("OpenAI devolvió una respuesta inesperada")
+}
+
+fn refresh_rejected(status: reqwest::StatusCode, body: &str) -> bool {
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return true;
+    }
+    let json = serde_json::from_str::<serde_json::Value>(body).unwrap_or_default();
+    status == reqwest::StatusCode::BAD_REQUEST && json.get("error").and_then(|v| v.as_str()) == Some("invalid_grant")
 }
 
 /// Turns the OAuth error body into something a learner can act on.
@@ -444,6 +466,16 @@ mod tests {
         assert!(t.refresh_token.is_none());
         let full: Tokens = serde_json::from_str(r#"{"access_token":"a","refresh_token":"r"}"#).unwrap();
         assert_eq!(full.refresh_token.as_deref(), Some("r"));
+    }
+
+    #[test]
+    fn only_rejected_refresh_credentials_require_sign_in() {
+        use reqwest::StatusCode as S;
+        assert!(refresh_rejected(S::UNAUTHORIZED, ""));
+        assert!(refresh_rejected(S::BAD_REQUEST, r#"{"error":"invalid_grant"}"#));
+        assert!(!refresh_rejected(S::TOO_MANY_REQUESTS, ""));
+        assert!(!refresh_rejected(S::BAD_REQUEST, r#"{"error":"invalid_request"}"#));
+        assert!(!refresh_rejected(S::BAD_GATEWAY, "invalid_grant"));
     }
 
     #[test]

@@ -53,8 +53,12 @@ impl FolderStore {
         Self { file: data_dir.join("folders.json") }
     }
 
-    pub fn all(&self) -> Vec<Folder> {
-        std::fs::read_to_string(&self.file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    pub fn all(&self) -> Result<Vec<Folder>> {
+        match std::fs::read(&self.file) {
+            Ok(bytes) => serde_json::from_slice(&bytes).context("El registro de carpetas no tiene un formato válido."),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e).context("No se pudo abrir el registro de carpetas."),
+        }
     }
 
     fn save(&self, list: &[Folder]) -> Result<()> {
@@ -68,12 +72,12 @@ impl FolderStore {
     }
 
     pub fn get(&self, id: &str) -> Result<Folder> {
-        self.all().into_iter().find(|f| f.id == id).ok_or_else(|| anyhow!("Esa carpeta ya no está compartida."))
+        self.all()?.into_iter().find(|f| f.id == id).ok_or_else(|| anyhow!("Esa carpeta ya no está compartida."))
     }
 
     /// The folder the teacher named: by id, or by its label (what the person sees).
     pub fn find(&self, name: &str) -> Result<Folder> {
-        let all = self.all();
+        let all = self.all()?;
         let n = name.trim().to_lowercase();
         all.iter()
             .find(|f| f.id == name || f.label.to_lowercase() == n)
@@ -85,7 +89,7 @@ impl FolderStore {
     pub fn add(&self, picked: &Path, writable: bool) -> Result<Folder> {
         let path = canonical(picked)?;
         check_shareable(&path)?;
-        let mut list = self.all();
+        let mut list = self.all()?;
         if let Some(f) = list.iter().find(|f| same_path(Path::new(&f.path), &path)) {
             return Ok(f.clone());
         }
@@ -97,14 +101,14 @@ impl FolderStore {
     }
 
     pub fn remove(&self, id: &str) -> Result<Vec<Folder>> {
-        let mut list = self.all();
+        let mut list = self.all()?;
         list.retain(|f| f.id != id);
         self.save(&list)?;
         Ok(list)
     }
 
     pub fn set_writable(&self, id: &str, writable: bool) -> Result<Vec<Folder>> {
-        let mut list = self.all();
+        let mut list = self.all()?;
         let f = list.iter_mut().find(|f| f.id == id).ok_or_else(|| anyhow!("Esa carpeta ya no está compartida."))?;
         f.writable = writable;
         self.save(&list)?;

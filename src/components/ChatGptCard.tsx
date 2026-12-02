@@ -1,28 +1,33 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { AccountView, ModelInfo } from "../types";
+import { chooseTeacher, useModelCatalog } from "../lib/teacherModel";
+import { ProviderMark } from "./settings/ProviderMark";
 
 /**
  * ChatGPT Plus/Pro: one click, the browser does the login, and the token never
  * reaches the screen. `onChange` lets the card next to it stop asking for an
  * API key while an account is connected.
  */
-export function ChatGptCard({ onChange }: { onChange: (connected: boolean) => void }) {
-  const [account, setAccount] = useState<AccountView | null>(null);
+export function ChatGptCard({ onChange, selected, onSelected }: { onChange: (account: AccountView | null) => void; selected?: string; onSelected?: () => void }) {
+  const [account, setAccount] = useState<AccountView | null | undefined>();
   const [busy, setBusy] = useState(false);
-  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [showModels, setShowModels] = useState(false);
+  const { catalog, refresh } = useModelCatalog("openai", account?.account_id ?? null, !!account && (showModels || !!selected));
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
+    let active = true;
     api
       .chatgptStatus()
       .then((a) => {
+        if (!active) return;
         setAccount(a);
-        onChange(!!a);
+        onChange(a);
       })
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      .catch((e) => { if (active) setStatus({ ok: false, text: message(e) }); });
+    return () => { active = false; };
+  }, [onChange]);
 
   const connect = async () => {
     setBusy(true);
@@ -30,8 +35,9 @@ export function ChatGptCard({ onChange }: { onChange: (connected: boolean) => vo
     try {
       const connected = await api.chatgptConnect();
       setAccount(connected);
-      onChange(true);
-      setStatus({ ok: true, text: "Cuenta conectada." });
+      onChange(connected);
+      setShowModels(true);
+      setStatus(null);
     } catch (e) {
       setStatus({ ok: false, text: message(e) });
     } finally {
@@ -40,53 +46,69 @@ export function ChatGptCard({ onChange }: { onChange: (connected: boolean) => vo
   };
 
   const disconnect = async () => {
+    setBusy(true);
     try {
       await api.chatgptDisconnect();
     } catch (e) {
       // The tokens are still on disk: say so instead of pretending they are gone.
       setStatus({ ok: false, text: `No se pudo desconectar: ${message(e)}` });
       return;
+    } finally {
+      setBusy(false);
     }
     setAccount(null);
-    setModels([]);
+    setShowModels(false);
     setStatus(null);
-    onChange(false);
+    onChange(null);
   };
 
-  const seeModels = async () => {
+  const select = async (model: ModelInfo) => {
+    setBusy(true);
     try {
-      const list = await api.chatgptModels();
-      setModels(list);
-      setStatus({ ok: true, text: list.length === 0 ? "Tu cuenta no tiene modelos disponibles para la API." : `${list.length} modelos disponibles con tu cuenta.` });
-    } catch (e) {
-      setModels([]);
-      setStatus({ ok: false, text: message(e) });
-    }
+      await chooseTeacher("openai", model);
+      onSelected?.();
+      setStatus({ ok: true, text: `Tu profesor usa ${model.id}.` });
+      setShowModels(false);
+    } catch (e) { setStatus({ ok: false, text: message(e) }); }
+    finally { setBusy(false); }
   };
 
   return (
-    <section className="card" aria-label="ChatGPT Plus/Pro">
-      <h3>ChatGPT Plus/Pro</h3>
-      <p className="muted small">¿Ya pagás ChatGPT? Usalo desde Eureka sin pegar ninguna clave: te abro el navegador, autorizás y volvés solo.</p>
+    <section className="card connect-account" aria-label="ChatGPT Plus/Pro">
+      <div className="connect-identity"><span className="connect-emblem"><ProviderMark id="chatgpt" /></span>
+        <div><h3>ChatGPT Plus/Pro</h3>
+          {account ? <p className="muted small" data-testid="chatgpt-account">{account.email ?? "Cuenta guardada"}</p>
+            : <p className="muted small">Usá tu suscripción. No necesitás una clave.</p>}</div></div>
 
       {account ? (
         <>
-          <p data-testid="chatgpt-account">{account.email ?? "Cuenta conectada"}</p>
           <div className="row-end">
-            <button className="btn ghost small" onClick={seeModels}>
-              Ver modelos disponibles
-            </button>
-            <button className="btn ghost small" onClick={disconnect}>
+            {catalog.state === "reconnect"
+              ? <button className="btn primary small" onClick={connect} disabled={busy}>Reconectar ChatGPT</button>
+              : <button className="btn primary small" onClick={() => {
+                setStatus(null); setShowModels(true);
+                if (showModels || catalog.state === "error") refresh();
+              }} disabled={busy || (showModels && catalog.state === "loading")}>
+                {showModels ? "Actualizar modelos" : "Ver modelos disponibles"}
+              </button>}
+            <button className="btn ghost small" onClick={disconnect} disabled={busy}>
               Desconectar
             </button>
           </div>
-          {models.length > 0 && (
-            <p className="muted small">Modelos: {models.map((m) => m.id).join(", ")}</p>
+          {(catalog.state === "reconnect" || catalog.state === "error") && <p className="error-text" role="alert">{catalog.message}</p>}
+          {showModels && (catalog.state === "idle" || catalog.state === "loading") && <p role="status">Buscando modelos…</p>}
+          {showModels && catalog.state === "ready" && !catalog.models.length && <p role="status">Tu cuenta no devolvió modelos disponibles.</p>}
+          {showModels && catalog.state === "ready" && catalog.models.length > 0 && (
+            <div className="teacher-options" aria-label="Modelos de ChatGPT">
+              {catalog.models.map(m => <button key={m.id} disabled={busy} aria-pressed={m.id === selected} onClick={() => select(m)}>
+                <ProviderMark id="openai" /><span>{m.id}</span>{m.id === selected && <small>En uso</small>}
+              </button>)}
+            </div>
           )}
         </>
       ) : (
         <div className="row-end">
-          <button className="btn primary" onClick={connect} disabled={busy}>
+          <button className="btn primary" onClick={connect} disabled={busy || (account === undefined && !status)}>
             {busy ? "Esperando al navegador…" : "Conectar con ChatGPT"}
           </button>
         </div>

@@ -2027,6 +2027,22 @@ fn subscription_state(f: &Fake) -> (AppState, std::path::PathBuf) {
 }
 
 #[tokio::test]
+async fn subscription_models_send_the_stored_token_and_explain_unauthorized() {
+    let f = fake(vec![Reply::Json(json!({"models":[{"slug":"example","visibility":"list"}]})),
+        Reply::Status(401, r#"{"detail":{"code":"missing_end_user_auth"}}"#)]).await;
+    let (st, _dir) = subscription_state(&f);
+    let ep = endpoint_for(&st, Role::Teacher).await.unwrap();
+    let models = llm::list_chatgpt_models(&ep).await.unwrap();
+    assert_eq!(models[0].id, "example");
+    let failed = llm::list_chatgpt_models(&ep).await.unwrap_err().to_string();
+    assert!(failed.contains("Reconectar ChatGPT") && !failed.contains("missing_end_user_auth"));
+    let requests = f.requests.lock().unwrap();
+    assert!(requests[0]["_path"].as_str().unwrap().contains("/models?"));
+    assert_eq!(requests[0]["_headers"]["authorization"], "bearer sk-fake");
+    assert_eq!(requests[0]["_headers"]["chatgpt-account-id"], "acc-test");
+}
+
+#[tokio::test]
 async fn subscription_reply_ends_turn_and_persists() {
     let f = fake(vec![Reply::Sse(vec![
         json!({ "type": "response.output_text.delta", "delta": "¡Ho" }),
@@ -2179,7 +2195,8 @@ async fn a_folder_plan_goes_from_the_card_to_the_folder_and_back() {
     let st = AppState::new(dir.join("data"));
     let shared = st.folders.add(&notes, true).unwrap();
     // Only once a folder is shared does the chat carry the folder tools.
-    assert!(st.folders.all().len() == 1 && crate::folders::state_section(&st.folders.all()).contains("«Apuntes» (leer y organizar)"));
+    let registered = st.folders.all().unwrap();
+    assert!(registered.len() == 1 && crate::folders::state_section(&registered).contains("«Apuntes» (leer y organizar)"));
     let args = json!({ "folder": "Apuntes", "summary": "Por materia", "ops": [{ "op": "mkdir", "path": "Física" }, { "op": "move", "from": "tp1.txt", "to": "Física/TP 1.txt" }, { "op": "docx", "path": "Física/Resumen.docx", "title": "Física", "blocks": [{ "type": "paragraph", "text": "Cinemática" }] }] });
     let (text, meta) = folder_tool(&st, "c1", "propose_changes", &args.to_string()).await;
     assert!(text.contains("NO está hecho") && text.contains("1 carpetas nuevas"), "{text}");

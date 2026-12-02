@@ -5,16 +5,18 @@
 //! there would disappear on the next save from Ajustes. Accounts live in their
 //! own file: connecting or disconnecting an account never rewrites `auth.json`.
 //!
-//! On desktop the access/refresh tokens are kept in the OS keystore (Windows
-//! Credential Manager, macOS Keychain, Secret Service) instead of in the JSON
-//! file, so stealing `accounts.json` alone does not leak them. On platforms
-//! without a usable keystore (Android, headless CI) they fall back to the
-//! JSON file, which is the previous behaviour.
+//! Windows uses user-scoped DPAPI for new accounts; older Credential Manager
+//! entries remain readable. Other desktop platforms use the OS keystore.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+#[cfg(windows)]
+#[path = "account_protection.rs"]
+mod protection;
 
 /// One connected subscription account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +41,10 @@ pub struct Account {
 }
 
 impl Account {
+    fn usable(&self) -> bool {
+        !self.access.trim().is_empty() && !self.refresh.trim().is_empty()
+    }
+
     /// True once the access token is expired, or close enough that a request
     /// started now could outlive it: five minutes of slack.
     pub fn needs_refresh(&self, now_ms: i64) -> bool {
@@ -60,6 +66,7 @@ struct AccountMeta {
 }
 
 impl AccountMeta {
+    #[cfg(not(windows))]
     fn from_account(a: &Account) -> Self {
         Self { kind: a.kind.clone(), account_id: a.account_id.clone(), email: a.email.clone(), expires: a.expires, originator: a.originator.clone(), base_url: a.base_url.clone() }
     }
@@ -71,6 +78,7 @@ impl AccountMeta {
 #[allow(dead_code)]
 const SERVICE: &str = "eureka-accounts";
 
+#[cfg(not(windows))]
 fn keystore_available() -> bool {
     #[cfg(test)]
     { true }
@@ -94,7 +102,7 @@ thread_local! {
     static TEST_KEYSTORE: std::cell::RefCell<std::collections::HashMap<String, String>> = Default::default();
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 fn store_tokens(provider_id: &str, access: &str, refresh: &str) -> bool {
     let payload = serde_json::json!({ "access": access, "refresh": refresh }).to_string();
     TEST_KEYSTORE.with(|s| s.borrow_mut().insert(provider_id.to_string(), payload));
@@ -113,7 +121,7 @@ fn delete_tokens(provider_id: &str) {
     TEST_KEYSTORE.with(|s| s.borrow_mut().remove(provider_id));
 }
 
-#[cfg(not(test))]
+#[cfg(all(not(test), not(windows)))]
 #[cfg(not(target_os = "android"))]
 fn store_tokens(provider_id: &str, access: &str, refresh: &str) -> bool {
     use keyring::Entry;
@@ -159,143 +167,94 @@ fn delete_tokens(_provider_id: &str) {}
 /// `accounts.json` in the app's data directory, next to `settings.json`.
 pub struct AccountsStore {
     dir: PathBuf,
+    lock: Mutex<()>,
 }
 
 impl AccountsStore {
     pub fn new(dir: &Path) -> Self {
-        Self { dir: dir.to_path_buf() }
+        Self { dir: dir.to_path_buf(), lock: Mutex::new(()) }
     }
 
     fn path(&self) -> PathBuf {
         self.dir.join("accounts.json")
     }
 
-    /// Missing or unreadable file means "no accounts connected", like settings.
-    /// Also migrates the old format (tokens inline in the JSON) into the OS
-    /// keystore on the first load after an upgrade.
-    pub fn load(&self) -> HashMap<String, Account> {
-        let raw = std::fs::read_to_string(self.path()).ok();
-        let Some(raw) = raw else { return HashMap::new() };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else { return HashMap::new() };
-        let Some(obj) = value.as_object() else { return HashMap::new() };
-
-        let has_tokens_in_json = obj.values().any(|v| v.get("access").is_some());
-
-        // Keystore unavailable: use the old inline format (tokens in JSON).
-        if !keystore_available() {
-            if has_tokens_in_json {
-                return serde_json::from_value(value).unwrap_or_default();
-            }
-            // New format but no keystore: tokens are lost, can't recover.
-            return HashMap::new();
+    fn entries(&self) -> Result<HashMap<String, serde_json::Value>> {
+        match std::fs::read(self.path()) {
+            Ok(data) => Ok(serde_json::from_slice(&data)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
+            Err(e) => Err(e.into()),
         }
-
-        // Keystore available: migrate old format if needed.
-        if has_tokens_in_json {
-            let mut metadata: HashMap<String, AccountMeta> = HashMap::new();
-            for (id, v) in obj {
-                if let Ok(acc) = serde_json::from_value::<Account>(v.clone()) {
-                    store_tokens(id, &acc.access, &acc.refresh);
-                    metadata.insert(id.clone(), AccountMeta::from_account(&acc));
-                }
-            }
-            let _ = self.write_metadata(&metadata);
-            return self.load_from_metadata(&metadata);
-        }
-
-        // New format: metadata in JSON, tokens in keystore.
-        let metadata: HashMap<String, AccountMeta> = serde_json::from_value(value).unwrap_or_default();
-        self.load_from_metadata(&metadata)
-    }
-
-    fn load_from_metadata(&self, metadata: &HashMap<String, AccountMeta>) -> HashMap<String, Account> {
-        let ks = keystore_available();
-        let mut out = HashMap::new();
-        for (id, meta) in metadata {
-            let (access, refresh) = if ks {
-                load_tokens(id).unwrap_or_default()
-            } else {
-                // Fallback: shouldn't happen in new format, but be safe.
-                (String::new(), String::new())
-            };
-            out.insert(id.clone(), meta.clone().into_account(access, refresh));
-        }
-        out
     }
 
     pub fn get(&self, provider_id: &str) -> Option<Account> {
-        self.load().remove(provider_id)
+        let _lock = self.lock.lock().unwrap();
+        let mut entries = self.entries().ok()?;
+        let record = entries.get(provider_id)?;
+        #[cfg(windows)]
+        if let Some(blob) = record.get("dpapi") {
+            let blob: Vec<u8> = serde_json::from_value(blob.clone()).ok()?;
+            let account: Account = serde_json::from_slice(&protection::transform(&blob, false).ok()?).ok()?;
+            return account.usable().then_some(account);
+        }
+        if record.get("access").is_some() {
+            let account: Account = serde_json::from_value(record.clone()).ok()?;
+            if !account.usable() { return None; }
+            // Never replace the only usable copy if secure migration fails.
+            if let Ok(secured) = Self::secure_record(provider_id, &account) {
+                if secured.get("access").is_none() {
+                    entries.insert(provider_id.to_string(), secured);
+                    let _ = self.write_entries(&entries);
+                }
+            }
+            return Some(account);
+        }
+        let meta: AccountMeta = serde_json::from_value(record.clone()).ok()?;
+        let (access, refresh) = load_tokens(provider_id)?;
+        let account = meta.into_account(access, refresh);
+        account.usable().then_some(account)
+    }
+
+    #[cfg(windows)]
+    fn secure_record(_: &str, account: &Account) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({ "dpapi": protection::transform(&serde_json::to_vec(account)?, true)? }))
+    }
+
+    #[cfg(not(windows))]
+    fn secure_record(provider_id: &str, account: &Account) -> Result<serde_json::Value> {
+        if !keystore_available() {
+            return Ok(serde_json::to_value(account)?);
+        }
+        anyhow::ensure!(store_tokens(provider_id, &account.access, &account.refresh), "No se pudo guardar la sesión en el llavero del sistema.");
+        Ok(serde_json::to_value(AccountMeta::from_account(account))?)
     }
 
     pub fn put(&self, provider_id: &str, account: &Account) -> Result<()> {
-        if !keystore_available() {
-            // Fallback: store everything inline (previous behaviour).
-            let mut accounts: HashMap<String, Account> = self.load();
-            accounts.insert(provider_id.to_string(), account.clone());
-            std::fs::create_dir_all(&self.dir)?;
-            let tmp = self.dir.join("accounts.json.tmp");
-            std::fs::write(&tmp, serde_json::to_string_pretty(&accounts)?)?;
-            std::fs::rename(&tmp, self.path())?;
-            return Ok(());
-        }
-        let mut metadata = self.load_metadata();
-        metadata.insert(provider_id.to_string(), AccountMeta::from_account(account));
-        self.write_metadata(&metadata)?;
-        if !store_tokens(provider_id, &account.access, &account.refresh) {
-            // Keystore failed mid-flight: fall back to inline tokens so we
-            // never lose a freshly obtained token.
-            let mut inline: HashMap<String, Account> = HashMap::new();
-            for (id, meta) in &metadata {
-                let (access, refresh) = if id == provider_id {
-                    (account.access.clone(), account.refresh.clone())
-                } else {
-                    load_tokens(id).unwrap_or_default()
-                };
-                inline.insert(id.clone(), meta.clone().into_account(access, refresh));
-            }
-            std::fs::write(self.path(), serde_json::to_string_pretty(&inline)?)?;
-        }
-        Ok(())
+        anyhow::ensure!(account.usable(), "Falta la autorización de ChatGPT. Volvé a conectar tu cuenta en Ajustes.");
+        let _lock = self.lock.lock().unwrap();
+        let mut entries = self.entries()?;
+        entries.insert(provider_id.into(), Self::secure_record(provider_id, account)?);
+        self.write_entries(&entries)
     }
 
     pub fn remove(&self, provider_id: &str) -> Result<()> {
-        if !keystore_available() {
-            // Fallback: old inline format.
-            let mut accounts: HashMap<String, Account> = self.load();
-            if accounts.remove(provider_id).is_none() {
-                return Ok(());
+        let _lock = self.lock.lock().unwrap();
+        let mut entries = self.entries()?;
+        if let Some(record) = entries.remove(provider_id) {
+            self.write_entries(&entries)?;
+            // A DPAPI record belongs entirely to this data directory; an
+            // isolated development profile must not delete a legacy OS entry.
+            if record.get("dpapi").is_none() && record.get("access").is_none() {
+                delete_tokens(provider_id);
             }
-            std::fs::create_dir_all(&self.dir)?;
-            let tmp = self.dir.join("accounts.json.tmp");
-            std::fs::write(&tmp, serde_json::to_string_pretty(&accounts)?)?;
-            std::fs::rename(&tmp, self.path())?;
-            return Ok(());
         }
-        let mut metadata = self.load_metadata();
-        if metadata.remove(provider_id).is_none() {
-            if keystore_available() { delete_tokens(provider_id); }
-            return Ok(());
-        }
-        self.write_metadata(&metadata)?;
-        if keystore_available() { delete_tokens(provider_id); }
         Ok(())
-    }
-
-    fn load_metadata(&self) -> HashMap<String, AccountMeta> {
-        let raw = std::fs::read_to_string(self.path()).ok();
-        let Some(raw) = raw else { return HashMap::new() };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else { return HashMap::new() };
-        // Old format (tokens inline): treat as empty metadata; migration happens in load().
-        if value.as_object().map(|o| o.values().any(|v| v.get("access").is_some())).unwrap_or(false) {
-            return HashMap::new();
-        }
-        serde_json::from_value(value).unwrap_or_default()
     }
 
     /// Write to a sibling file and rename over the old one: a crash mid-write
     /// must not leave a truncated `accounts.json`, which would silently log the
     /// learner out of every account at once.
-    fn write_metadata(&self, metadata: &HashMap<String, AccountMeta>) -> Result<()> {
+    fn write_entries(&self, metadata: &HashMap<String, serde_json::Value>) -> Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         let tmp = self.dir.join("accounts.json.tmp");
         std::fs::write(&tmp, serde_json::to_string_pretty(metadata)?).with_context(|| format!("no se pudo escribir {}", tmp.display()))?;
@@ -330,7 +289,6 @@ mod tests {
     #[test]
     fn missing_file_means_no_accounts() {
         let dir = tempdir("missing");
-        assert!(AccountsStore::new(&dir).load().is_empty());
         assert!(AccountsStore::new(&dir).get("openai").is_none());
     }
 
@@ -340,6 +298,45 @@ mod tests {
         let store = AccountsStore::new(&dir);
         store.put("openai", &account("ana")).unwrap();
         assert_eq!(store.get("openai"), Some(account("ana")));
+    }
+
+    #[test]
+    fn metadata_without_tokens_is_not_a_connected_account() {
+        let dir = tempdir("missing-tokens");
+        let mut legacy = serde_json::to_value(account("ana")).unwrap();
+        legacy.as_object_mut().unwrap().remove("access");
+        legacy.as_object_mut().unwrap().remove("refresh");
+        std::fs::write(dir.join("accounts.json"), serde_json::json!({"openai": legacy}).to_string()).unwrap();
+        let store = AccountsStore::new(&dir);
+        assert!(store.get("openai").is_none());
+        store.put("openai", &account("reconnected")).unwrap();
+        assert_eq!(store.get("openai"), Some(account("reconnected")));
+    }
+
+    #[test]
+    fn a_working_legacy_keyring_session_does_not_need_a_new_login() {
+        let dir = tempdir("legacy-keyring");
+        let a = account("legacy");
+        let mut meta = serde_json::to_value(&a).unwrap();
+        meta.as_object_mut().unwrap().remove("access");
+        meta.as_object_mut().unwrap().remove("refresh");
+        std::fs::write(dir.join("accounts.json"), serde_json::json!({"legacy": meta}).to_string()).unwrap();
+        TEST_KEYSTORE.with(|s| s.borrow_mut().insert("legacy".into(), serde_json::json!({"access":a.access,"refresh":a.refresh}).to_string()));
+        assert_eq!(AccountsStore::new(&dir).get("legacy"), Some(a));
+    }
+
+    #[test]
+    fn a_long_inline_session_survives_migration_restart_and_refresh() {
+        let dir = tempdir("long");
+        let mut a = account("ana");
+        a.access = "test-long-access-".repeat(512);
+        std::fs::write(dir.join("accounts.json"), serde_json::json!({"openai": &a}).to_string()).unwrap();
+        assert_eq!(AccountsStore::new(&dir).get("openai"), Some(a.clone()));
+        assert!(!std::fs::read_to_string(dir.join("accounts.json")).unwrap().contains("test-long-access"));
+        assert_eq!(AccountsStore::new(&dir).get("openai"), Some(a.clone()));
+        a.refresh = "test-long-refresh-".repeat(400);
+        AccountsStore::new(&dir).put("openai", &a).unwrap();
+        assert_eq!(AccountsStore::new(&dir).get("openai"), Some(a));
     }
 
     #[test]
@@ -363,7 +360,7 @@ mod tests {
     fn corrupt_file_reads_as_empty_instead_of_panicking() {
         let dir = tempdir("corrupt");
         std::fs::write(dir.join("accounts.json"), "{ not json").unwrap();
-        assert!(AccountsStore::new(&dir).load().is_empty());
+        assert!(AccountsStore::new(&dir).get("openai").is_none());
     }
 
     #[test]
@@ -393,9 +390,8 @@ mod tests {
         std::fs::write(dir.join("accounts.json"), serde_json::to_string_pretty(&old).unwrap()).unwrap();
 
         let store = AccountsStore::new(&dir);
-        let loaded = store.load();
-        assert_eq!(loaded.get("openai").map(|a| a.access.as_str()), Some("access-ana"));
-        assert_eq!(loaded.get("openai").map(|a| a.refresh.as_str()), Some("refresh-ana"));
+        let loaded = store.get("openai").unwrap();
+        assert_eq!(loaded, account("ana"));
 
         // After migration, the JSON should no longer contain tokens.
         let raw = std::fs::read_to_string(dir.join("accounts.json")).unwrap();

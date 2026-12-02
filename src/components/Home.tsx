@@ -12,6 +12,7 @@ import { Icon, type IconName } from "./Icon";
 import { AttachButton, AttachChips, FolderButton, MicButton, sharedFolderText, useAttachments } from "./chat/ChatTools";
 import { composeMessage } from "../lib/attachments";
 import { QuickSetup } from "./QuickSetup";
+import { TeacherPicker } from "./chat/TeacherPicker";
 import { NextClassCard } from "./routes/NextClassCard";
 
 interface Props {
@@ -49,16 +50,10 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
   const box = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [configured, setConfigured] = useState(true);
+  const [justConnected, setJustConnected] = useState(false);
   const now = new Date();
   const [dayOpen, showDay] = useState(false);
   const recent = sessions.filter(s => !s.archived).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
-
-  useEffect(() => {
-    api
-      .getSettings()
-      .then((s) => setConfigured(!!s.roles.teacher.model && s.providers.some((p) => p.id === s.roles.teacher.provider_id && p.has_key)))
-      .catch(() => {});
-  }, []);
 
   // The box grows with what is written, up to a limit.
   useEffect(() => {
@@ -95,13 +90,14 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
         </button>}
         <p className="hero-sub">{desk ? "Traé una duda o un ejercicio. Partimos de lo que ya sabés y lo vemos paso a paso." : "Contame qué querés aprender, preguntame lo que sea o pedime una mano para organizarte."}</p>
         {configured && <NextClassCard onOpenSession={onOpen} />}
+        <TeacherPicker onReady={setConfigured} onSettings={onOpenSettings} />
 
         {/* AC-158: one key is enough to start; the manual way stays in Ajustes. */}
-        {!configured && (
+        {(!configured || justConnected) && (
           <div className="home-setup">
-            <QuickSetup />
+            <QuickSetup onDone={() => setJustConnected(true)} />
             <button className="link small" onClick={onOpenSettings}>
-              Prefiero configurarlo a mano en Ajustes
+              Conectar ChatGPT o abrir Ajustes
             </button>
           </div>
         )}
