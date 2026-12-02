@@ -286,7 +286,8 @@ export const localSpeechApi = {
 export const projectApi = {
   list: () => invoke<ProjectSummary[]>("list_projects"),
   get: (id: string) => invoke<Project>("get_project", { id }),
-  save: (project: Project) => invoke<Project>("save_project", { project }),
+  save: ({ id, name, lang, files, statement, hints }: Omit<Project, "updated_at">) =>
+    invoke<Project>("save_project", { project: { id, name, lang, files, statement, hints } }),
   remove: (id: string) => invoke<void>("delete_project", { id }),
   run: (lang: Lang, files: ProjectFile[], mode: "run" | "test", stdin: string) => invoke<RunResult>("run_project", { lang, files, mode, stdin }),
   generate: (lang: Lang, topic: string, level: string) => invoke<Project>("generate_project", { lang, topic, level }),

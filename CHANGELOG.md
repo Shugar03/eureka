@@ -4,6 +4,9 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+### Corregido
+- **Proyectos de código:** «Crear desde plantilla» guarda y abre el proyecto sin error (AC-64).
+
 ## [0.12.0] - 2026-12-01
 
 ### Nuevo
