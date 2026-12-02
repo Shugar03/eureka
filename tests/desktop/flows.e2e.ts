@@ -154,6 +154,7 @@ test("D-09 un prompt editado llega al modelo en el próximo mensaje", async ({ a
   await fakeProvider.reset();
   await app.open("/");
   await screen.getByRole("button", "Ajustes").click();
+  await screen.getByRole("tab", "Avanzado").click();
   await screen.getByRole("checkbox", /Modo avanzado/).check();
   await screen.getByRole("tab", "Prompts").click();
   const editor = screen.getByLabel("Contenido del prompt");

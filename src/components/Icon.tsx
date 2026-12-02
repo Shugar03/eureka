@@ -1,5 +1,7 @@
 // Thin-stroke icons (24×24, currentColor) for the sidebar and quick actions.
 const PATHS = {
+  plug: <path d="M8 3v5m8-5v5M5 8h14M7 8v3a5 5 0 0 0 10 0V8m-5 8v2a3 3 0 0 1-3 3H7" />,
+  access: <><circle cx="12" cy="4" r="1.7" /><path d="M4 9l8 1 8-1m-8 1v5m0 0-4 6m4-6 4 6" /></>,
   home: <path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9" />,
   plus: <path d="M12 5v14M5 12h14" />,
   robot: (

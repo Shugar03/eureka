@@ -3,7 +3,8 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { api, backupApi, codeApi, errorText } from "../api";
 import { keepFile } from "../lib/saveFile";
 import { onPhone, thisDevice, yourDevice } from "../lib/platform";
-import { DEFAULT_LOCAL_SPEECH, LOCAL_SPEECH, type Accessibility, type ModelRef, type PromptView, type ProviderInput, type RememberedSession, type Roles, type Runtime, type SettingsView } from "../types";
+import { DEFAULT_LOCAL_SPEECH, LOCAL_SPEECH, type Accessibility, type AccountView, type ModelRef, type PromptView, type ProviderInput, type RememberedSession, type Roles, type Runtime, type SettingsView } from "../types";
+import { useModelCatalog } from "../lib/teacherModel";
 import { langLabel } from "../lib/code";
 import { speechModelWarning } from "../lib/speechModel";
 import { LocalSpeech } from "./settings/LocalSpeech";
@@ -20,6 +21,7 @@ import { AboutEureka } from "./UpdateNotice";
 import { ModelPicker } from "./settings/ModelPicker";
 import { useAccessibility } from "./a11y/AccessibilityContext";
 import { Icon, type IconName } from "./Icon";
+import { ProviderMark } from "./settings/ProviderMark";
 
 interface ProviderDraft extends ProviderInput {
   has_key: boolean;
@@ -73,12 +75,22 @@ const readAdvanced = () => {
 };
 
 export type SettingsTab = "connection" | "models" | "workspace" | "accessibility" | "folders" | "prompts";
+const SECTIONS: { id: SettingsTab; label: string; icon: IconName }[] = [
+  { id: "connection", label: "Conexión", icon: "plug" },
+  { id: "workspace", label: "Mi espacio", icon: "sun" },
+  { id: "accessibility", label: "Accesibilidad", icon: "access" },
+  { id: "folders", label: "Carpetas", icon: "folder" },
+  { id: "models", label: "Avanzado", icon: "gear" },
+  { id: "prompts", label: "Prompts", icon: "code" },
+];
 
 export function Settings({ onBack, initialTab = "connection" }: { onBack: () => void; initialTab?: SettingsTab }) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   // Prompts are for people who want to tune the agent; everyone else never needs to see them.
   const [advanced, setAdvanced] = useState(readAdvanced);
   const showPrompts = advanced || tab === "prompts";
+  const prefix = useId();
+  const sections = SECTIONS.filter(s => s.id !== "prompts" || showPrompts);
   const toggleAdvanced = (on: boolean) => {
     setAdvanced(on);
     try {
@@ -95,36 +107,30 @@ export function Settings({ onBack, initialTab = "connection" }: { onBack: () => 
           ←
         </button>
         <h1 className="chat-title">Ajustes</h1>
-        <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "connection"} className={tab === "connection" ? "is-active" : ""} onClick={() => setTab("connection")}>
-            Conexión
-          </button>
-          <button role="tab" aria-selected={tab === "workspace"} className={tab === "workspace" ? "is-active" : ""} onClick={() => setTab("workspace")}>
-            Mi espacio
-          </button>
-          <button role="tab" aria-selected={tab === "accessibility"} className={tab === "accessibility" ? "is-active" : ""} onClick={() => setTab("accessibility")}>
-            Accesibilidad
-          </button>
-          <button role="tab" aria-selected={tab === "folders"} className={tab === "folders" ? "is-active" : ""} onClick={() => setTab("folders")}>
-            Carpetas
-          </button>
-          <button role="tab" aria-selected={tab === "models"} className={tab === "models" ? "is-active" : ""} onClick={() => setTab("models")}>
-            Avanzado
-          </button>
-          {showPrompts && (
-            <button role="tab" aria-selected={tab === "prompts"} className={tab === "prompts" ? "is-active" : ""} onClick={() => setTab("prompts")}>
-              Prompts
-            </button>
-          )}
+        <div className="tabs" role="tablist" aria-label="Secciones de Ajustes">
+          {sections.map(({ id, label, icon }, i) => <button key={id} id={`${prefix}-${id}`}
+            role="tab" aria-selected={tab === id} aria-controls={`${prefix}-${id}-panel`}
+            tabIndex={tab === id ? 0 : -1} className={tab === id ? "is-active" : ""} onClick={() => setTab(id)}
+            onKeyDown={e => {
+              const n = sections.length;
+              const next = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : e.key === "ArrowLeft" ? (i + n - 1) % n : e.key === "ArrowRight" ? (i + 1) % n : -1;
+              if (next < 0) return;
+              e.preventDefault();
+              setTab(sections[next].id);
+              document.getElementById(`${prefix}-${sections[next].id}`)?.focus();
+            }}><Icon name={icon} size={17} />{label}</button>)}
         </div>
       </header>
-      <div className="settings-body">{tab === "connection" ? <ConnectionTab /> : tab === "models" ? <ModelsTab /> : tab === "workspace" ? <WorkspaceTab /> : tab === "accessibility" ? <AccessibilityTab /> : tab === "folders" ? <FoldersSettings /> : <PromptsTab />}</div>
-      <footer className="settings-foot">
+      {sections.map(({ id }) => <div key={id} id={`${prefix}-${id}-panel`} role="tabpanel" aria-labelledby={`${prefix}-${id}`}
+        hidden={tab !== id} tabIndex={0} className="settings-body">{tab === id && (
+        id === "connection" ? <ConnectionTab /> : id === "models" ? <ModelsTab /> : id === "workspace" ? <WorkspaceTab /> : id === "accessibility" ? <AccessibilityTab /> : id === "folders" ? <FoldersSettings /> : <PromptsTab />
+      )}</div>)}
+      {(tab === "models" || tab === "prompts") && <footer className="settings-foot">
         <label className="check small">
           <input type="checkbox" checked={advanced} onChange={(e) => toggleAdvanced(e.target.checked)} />
-          <span>Modo avanzado: mostrar el editor de prompts del agente</span>
+          <span>Modo avanzado: editar instrucciones del profesor</span>
         </label>
-      </footer>
+      </footer>}
     </div>
   );
 }
@@ -163,11 +169,10 @@ function AccessibilityTab() {
   );
   return (
     <div className="stack">
-      <p className="muted small">Elegí lo que te sirva para estudiar más cómodo. No hace falta ningún diagnóstico, y todo se guarda solo en {thisDevice()}. Los cambios se aplican al instante.</p>
-
+      <p className="muted small">No hace falta ningún diagnóstico para usar estos ajustes.</p>
       <section className="card" aria-label="Leer y escuchar">
-        <h2>Leer y escuchar</h2>
-        {check("read_aloud", "Leeme en voz alta", "Agrega «Escuchar» a cada mensaje del profesor, a cada pregunta y a las secciones de tus libros. Marca la palabra que se está leyendo.")}
+        <h2><Icon name="mic" />Leer y escuchar</h2>
+        {check("read_aloud", "Leeme en voz alta", "Escuchá al profesor y seguí la palabra resaltada.")}
         <label className="a11y-range">
           Velocidad de lectura: {a.speech_rate.toFixed(1)}×
           <input type="range" min={0.6} max={1.4} step={0.1} value={a.speech_rate} onChange={(e) => set({ speech_rate: Number(e.target.value) })} aria-label="Velocidad de lectura" aria-valuetext={`${a.speech_rate.toFixed(1)} veces`} />
@@ -177,7 +182,7 @@ function AccessibilityTab() {
       </section>
 
       <section className="card" aria-label="Cómo se ve">
-        <h2>Cómo se ve</h2>
+        <h2><Icon name="sun" />Cómo se ve</h2>
         <div className="field">
           <span>Tamaño del texto</span>
           <div className="tabs a11y-sizes" role="radiogroup" aria-label="Tamaño del texto">
@@ -193,15 +198,14 @@ function AccessibilityTab() {
       </section>
 
       <section className="card" aria-label="Cómo te habla el profesor">
-        <h2>Cómo te habla el profesor</h2>
-        <p className="muted small">Cambian la forma de explicar, no lo que aprendés ni cuánto se te exige.</p>
+        <h2><Icon name="cap" />Cómo te habla el profesor</h2>
         {check("easy_reading", "Lectura fácil", "Frases cortas, una idea por frase, palabras comunes y los términos técnicos explicados al usarlos.")}
         {check("literal", "Lenguaje literal y sin sorpresas", "Sin ironías ni metáforas. Antes de cada paso te dice qué va a pasar.")}
         {check("short_steps", "Pasos cortos con meta visible", "Mensajes de pocas frases, bloques como «3 preguntas y listo» y pausas al cerrar cada idea.")}
       </section>
 
       <section className="card" aria-label="Vista previa">
-        <h2>Vista previa</h2>
+        <h2><Icon name="book" />Vista previa</h2>
         <div className="bubble assistant">
           <Markdown text={SAMPLE} />
           <ReadAloud markdown={SAMPLE} always />
@@ -243,23 +247,25 @@ function ConnectionTab() {
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
   const [key, setKey] = useState("");
-  const [models, setModels] = useState<string[]>([]);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   // A connected subscription replaces the API key for its provider.
-  const [chatgpt, setChatgpt] = useState(false);
-  const [connection, setConnection] = useState<{ view: SettingsView; chatgpt: boolean; ok: boolean; text: string } | null>(null);
+  const [account, setAccount] = useState<AccountView | null | undefined>();
+  const chatgpt = !!account;
+  const [manual, setManual] = useState(false);
+  const [connection, setConnection] = useState<{ view: SettingsView; ok: boolean; text: string } | null>(null);
+  const subTeacher = !!account && view?.roles.teacher.provider_id === "openai";
+  const { catalog: subscription } = useModelCatalog("openai", account?.account_id ?? null, subTeacher);
 
   useEffect(() => {
     if (!view) return;
     const teacher = view.roles.teacher;
     const saved = view.providers.find((p) => p.id === teacher.provider_id);
-    if (!teacher.model || !saved || !(saved.has_key || (chatgpt && saved.id === "openai"))) return;
+    if (!teacher.model || !saved?.has_key || (saved.id === "openai" && account !== null)) return;
     let active = true;
     const check = async () => {
       try {
-        if (chatgpt && saved.id === "openai") await api.chatgptModels();
-        else await api.checkProvider(saved.id);
-        if (active) setConnection({ view, chatgpt, ok: true, text: `Conectado: ${saved.label} · ${teacher.model}` });
+        await api.checkProvider(saved.id);
+        if (active) setConnection({ view, ok: true, text: `Conectado: ${saved.label} · ${teacher.model}` });
       } catch (e) {
         const raw = errorText(e);
         const text = /falta la api key/i.test(raw)
@@ -267,12 +273,12 @@ function ConnectionTab() {
           : /401|403|unauthor|invalid.*key|api key/i.test(raw)
           ? `La clave de ${saved.label} no es válida. Pegala de nuevo.`
           : `No pude verificar la conexión con ${saved.label}. ${friendlyError(e)}`;
-        if (active) setConnection({ view, chatgpt, ok: false, text });
+        if (active) setConnection({ view, ok: false, text });
       }
     };
     void check();
     return () => { active = false; };
-  }, [view, chatgpt]);
+  }, [view, account]);
 
   useEffect(() => {
     api
@@ -288,28 +294,16 @@ function ConnectionTab() {
   const current = view?.providers.find((p) => p.id === provider);
   const hasKey = !!current?.has_key;
 
-  const fetchModels = async (id: string, quiet = false) => {
-    try {
-      // A subscription account lists the models its plan allows, not the provider's.
-      const list = chatgpt && id === "openai" ? (await api.chatgptModels()).map((m) => m.id) : await api.listModels(id);
-      setModels(list);
-      if (!quiet) setStatus({ ok: true, text: `${list.length} modelos disponibles. Elegí uno de la lista o escribí el nombre.` });
-    } catch (e) {
-      setModels([]);
-      setStatus({ ok: false, text: friendlyError(e) });
-    }
-  };
-
-  // Offer the list as soon as there is a key, or a connected account, to ask with.
-  useEffect(() => {
-    setModels([]);
-    if (provider && (hasKey || (chatgpt && provider === "openai"))) fetchModels(provider, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider, hasKey, chatgpt]);
+  const subManual = chatgpt && provider === "openai";
+  const { catalog: manualCatalog, refresh } = useModelCatalog(provider, subManual ? account.account_id : null,
+    manual && (provider !== "openai" || account !== undefined) && (hasKey || subManual));
+  const models = manualCatalog.state === "ready" ? manualCatalog.models.map(m => m.id) : [];
+  const [showCount, setShowCount] = useState(false);
 
   if (!view) return <p className="muted">{status?.text ?? "Cargando…"}</p>;
 
   const pickProvider = (id: string) => {
+    setShowCount(false);
     setProvider(id);
     setKey("");
     setStatus(null);
@@ -317,13 +311,15 @@ function ConnectionTab() {
   };
 
   const save = async () => {
+    setShowCount(false);
     if (!provider) return setStatus({ ok: false, text: "Elegí un servicio." });
     if (!hasKey && !key.trim() && !(chatgpt && provider === "openai")) return setStatus({ ok: false, text: "Pegá tu clave de acceso para poder usar este servicio." });
     if (!model.trim()) return setStatus({ ok: false, text: "Elegí un modelo: es el «cerebro» que va a usar Eureka." });
+    if (subManual && !models.includes(model.trim())) return setStatus({ ok: false, text: "Elegí un modelo disponible en tu cuenta de ChatGPT." });
     try {
       const saved = await api.saveSettings({
         providers: view.providers.map(({ id, label, base_url }) => ({ id, label, base_url, api_key: id === provider ? key.trim() : "", clear_key: false })),
-        roles: { ...view.roles, teacher: { ...view.roles.teacher, provider_id: provider, model: model.trim() } },
+        roles: { ...view.roles, teacher: provider === view.roles.teacher.provider_id && model.trim() === view.roles.teacher.model ? view.roles.teacher : { provider_id: provider, model: model.trim() } },
         search: { base_url: view.search.base_url, api_key: "", clear_key: false },
       });
       setView(saved);
@@ -334,27 +330,45 @@ function ConnectionTab() {
     }
   };
 
-  const others = (["prober", "extractor", "practice", "researcher"] as const).filter((r) => view.roles[r]?.provider_id && view.roles[r]?.model).length;
   const t = view.roles.teacher;
   const teacherProvider = view.providers.find((p) => p.id === t.provider_id);
   const canCheck = !!(teacherProvider?.has_key || (chatgpt && teacherProvider?.id === "openai"));
-  const checked = connection?.view === view && connection.chatgpt === chatgpt ? connection : null;
+  const checked = !subTeacher && connection?.view === view ? connection : null;
+  const subOk = subscription.state === "ready" && subscription.models.some(m => m.id === t.model);
   const connectionText = !t.model || !teacherProvider ? "Todavía no elegiste un modelo."
+    : subTeacher ? subscription.state === "reconnect" ? subscription.message
+      : subscription.state === "error" ? "No pude verificar los modelos de ChatGPT. Probá de nuevo."
+      : subscription.state !== "ready" ? "Comprobando tu suscripción de ChatGPT…"
+      : subOk ? `Disponible con ChatGPT: ${t.model}`
+      : subscription.models.length ? `Tu cuenta está autorizada, pero ${t.model} no está disponible. Elegí otro modelo.`
+      : "Tu cuenta está autorizada, pero no devolvió modelos disponibles."
+    : teacherProvider.id === "openai" && account === undefined ? "Verificando la cuenta de ChatGPT…"
     : !canCheck ? `Falta la clave de ${teacherProvider.label}. Pegala para conectarte.`
     : checked?.text ?? `Comprobando la conexión con ${teacherProvider.label}…`;
 
   return (
-    <div className="stack">
-      <QuickSetup onDone={() => api.getSettings().then(setView).catch(() => {})} />
-      <ChatGptCard onChange={setChatgpt} />
-      <p className="muted small">O a mano: elegí el servicio que ya usás, pegá tu clave y elegí el modelo. Con eso alcanza para todo.</p>
-      <p className={!t.model || !teacherProvider || !canCheck || checked?.ok === false ? "warn-text" : ""} data-testid="connection-state">
+    <div className="stack connection-page">
+      <header className="connection-intro"><h2>Conectá tu profesor</h2><p>Usá tu cuenta de ChatGPT o una clave de otro servicio. El modelo también se puede cambiar desde el chat.</p></header>
+      <ChatGptCard onChange={setAccount} selected={t.provider_id === "openai" ? t.model : undefined} onSelected={() => api.getSettings().then(v => { setView(v); setProvider(v.roles.teacher.provider_id); setModel(v.roles.teacher.model); }).catch(e => setStatus({ ok:false, text:errorText(e) }))} />
+      <details className="connect-other">
+        <summary><Icon name="plug" /><span>Usar una clave de otro servicio</span></summary>
+        <QuickSetup onDone={d => { setProvider(d.provider_id); setModel(d.model); api.getSettings().then(setView).catch(() => {}); }} />
+      </details>
+      <div className="teacher-current"><ProviderMark id={t.provider_id} label={teacherProvider?.label} /><div><strong>Profesor actual</strong>
+      <p className={!t.model || !teacherProvider || !canCheck || checked?.ok === false || (subTeacher && !subOk) ? "warn-text" : ""} role="status" data-testid="connection-state">
         {connectionText}
-      </p>
+      </p></div>
+      {checked?.ok === false && !(chatgpt && t.provider_id === "openai") && <button type="button" className="btn small" onClick={() => {
+        pickProvider(t.provider_id); setManual(true);
+        requestAnimationFrame(() => document.getElementById("connection-key")?.focus());
+      }}>Revisar clave</button>}
+      </div>
 
-      <section className="card" aria-label="Mi conexión">
+      <details className="connect-other" open={manual} onToggle={e => setManual(e.currentTarget.open)}>
+        <summary><Icon name="gear" /><span>Configurar el servicio a mano</span></summary>
+        <section className="card" aria-label="Mi conexión">
         <label className="field">
-          <span>Servicio</span>
+          <span className="provider-caption"><ProviderMark id={provider} label={current?.label} />Servicio</span>
           <select value={provider} onChange={(e) => pickProvider(e.target.value)}>
             {view.providers.map((p) => (
               <option key={p.id} value={p.id}>
@@ -364,26 +378,27 @@ function ConnectionTab() {
           </select>
         </label>
 
-        <label className="field">
+        {!(chatgpt && provider === "openai") && <label className="field">
           <span>Clave de acceso</span>
-          <input type="password" aria-label="Clave de acceso" value={key} onChange={(e) => setKey(e.target.value)} placeholder={hasKey ? "•••••• guardada (pegá otra para cambiarla)" : "Pegala acá"} />
-          <small className="muted">{chatgpt && provider === "openai" ? "Ya tenés una cuenta de ChatGPT conectada: la clave es opcional. Si la agregás, Eureka la usa en paralelo." : (KEY_HELP[provider] ?? "Te la da el servicio en tu cuenta.")} Queda solo en {yourDevice()}.</small>
-        </label>
+          <input id="connection-key" type="password" aria-label="Clave de acceso" value={key} onChange={(e) => setKey(e.target.value)} placeholder={hasKey ? "•••••• guardada (pegá otra para cambiarla)" : "Pegala acá"} />
+          <small className="muted">{KEY_HELP[provider] ?? "Te la da el servicio en tu cuenta."} Queda solo en {yourDevice()}.</small>
+        </label>}
 
         <label className="field">
           <span>Modelo</span>
           <ModelPicker label="Modelo" value={model} models={models} onChange={setModel} placeholder={hasKey ? "Elegí uno de la lista" : "Primero guardá la clave para ver la lista"} />
-          <small className="muted">Es el «cerebro» que usa Eureka. Si no sabés cuál, probá uno económico; podés cambiarlo cuando quieras.</small>
         </label>
 
         <div className="row-end">
-          {status && (
+          {manual && (manualCatalog.state === "error" || manualCatalog.state === "reconnect") && <span className="error-text" role="alert">{subManual ? manualCatalog.message : friendlyError(manualCatalog.message)}</span>}
+          {showCount && manualCatalog.state === "ready" && <span role="status">{models.length} modelos disponibles.</span>}
+          {!showCount && status && (
             <span className={status.ok ? "muted" : "error-text"} role={status.ok ? "status" : "alert"}>
               {status.text}
             </span>
           )}
-          {hasKey && (
-            <button className="btn ghost small" onClick={() => fetchModels(provider)}>
+          {hasKey && !subManual && (
+            <button className="btn ghost small" disabled={manualCatalog.state === "loading"} onClick={() => { setShowCount(true); refresh(); }}>
               Ver modelos disponibles
             </button>
           )}
@@ -392,9 +407,7 @@ function ConnectionTab() {
           </button>
         </div>
       </section>
-
-      {others > 0 && <p className="muted small">Hay {others} {others === 1 ? "tarea que usa" : "tareas que usan"} otro modelo (en Avanzado). Si no lo necesitás, dejalas vacías para usar solo este.</p>}
-      <p className="muted small">¿Querés un modelo en tu PC, otro servicio o una búsqueda web? Está todo en «Avanzado».</p>
+      </details>
       <AboutEureka />
     </div>
   );
@@ -534,13 +547,10 @@ function ModelsTab() {
       </AdvancedItem>
 
       <AdvancedItem icon="robot" title="Proveedores" hint="Administrá los servicios, sus direcciones y tus claves de acceso." group={group}>
-        <p className="muted small">
-          Cualquier API compatible con OpenAI sirve. Las keys se guardan solo en tu PC, en <code>{view.data_dir}\auth.json</code>.
-        </p>
-        <p className="muted small">¿Usás OpenCode Go? Pegá tu key en su fila y elegí un modelo, por ejemplo <code>deepseek-v4.1-flash</code>, en «Conexión».</p>
+        <p className="muted small">Agregá o editá servicios compatibles con OpenAI. Las claves quedan en tu equipo.</p>
         {providers.map((p, i) => (
           <div key={i} className="provider-row">
-            <label className="field">Nombre<input value={p.label} onChange={(e) => patch(i, { label: e.target.value })} /></label>
+            <label className="field"><span className="provider-caption"><ProviderMark id={p.id} label={p.label} />Nombre</span><input value={p.label} onChange={(e) => patch(i, { label: e.target.value })} /></label>
             <label className="field">ID<input value={p.id} onChange={(e) => patch(i, { id: e.target.value })} className="mono" /></label>
             <label className="field">URL base<input value={p.base_url} onChange={(e) => patch(i, { base_url: e.target.value })} className="mono" /></label>
             <label className="field">Clave de acceso<input

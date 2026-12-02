@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { Settings } from "./Settings";
 import { install } from "../e2e/mockBackend";
 import { AccessibilityProvider } from "./a11y/AccessibilityContext";
-import { api, accessibilityApi, usageApi } from "../api";
+import { api, accessibilityApi, folderApi, usageApi } from "../api";
+import { invalidateCatalogs } from "../lib/teacherModel";
+import { TeacherPicker } from "./chat/TeacherPicker";
 import { cachedShare, costText } from "./settings/UsageSection";
 
 beforeAll(() => install());
@@ -85,6 +87,7 @@ describe("Settings › modo avanzado", () => {
   it("hides the prompts editor until advanced mode is turned on, and remembers it", async () => {
     const { unmount } = render(<Settings onBack={() => {}} />);
     expect(screen.queryByRole("tab", { name: "Prompts" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Avanzado" }));
     await userEvent.click(screen.getByRole("checkbox", { name: /Modo avanzado/ }));
     expect(screen.getByRole("tab", { name: "Prompts" })).toBeInTheDocument();
     unmount();
@@ -222,13 +225,72 @@ describe("Settings › Voz (AC-65)", () => {
 });
 
 describe("Settings › Conexión", () => {
+  beforeEach(() => invalidateCatalogs());
   afterEach(() => vi.restoreAllMocks());
+  const openManual = async () => userEvent.click(await screen.findByText("Configurar el servicio a mano"));
+
+  const subscriber = { provider_id: "openai", account_id: "cuenta-1", email: null, expires: 1_900_000_000_000 };
+  const allowed = { id: "modelo-del-plan", tools: true, context: 64000 };
+  async function withSubscription(model: string) {
+    const v = await api.getSettings();
+    vi.spyOn(api, "getSettings").mockResolvedValue({ ...v, roles: { ...v.roles, teacher: { provider_id: "openai", model } } });
+    vi.spyOn(api, "chatgptStatus").mockResolvedValue(subscriber);
+  }
+
+  it("shares verification, the list and a rejected refresh; reconnects without disconnecting", async () => {
+    await withSubscription(allowed.id);
+    const list = vi.spyOn(api, "chatgptModels").mockResolvedValue([allowed]);
+    const disconnect = vi.spyOn(api, "chatgptDisconnect");
+    vi.spyOn(api, "chatgptConnect").mockImplementation(async () => { invalidateCatalogs(); return subscriber; });
+    render(<Settings onBack={() => {}} />);
+    const state = await screen.findByTestId("connection-state");
+    await waitFor(() => expect(state).toHaveTextContent(`Disponible con ChatGPT: ${allowed.id}`));
+    await userEvent.click(screen.getByRole("button", { name: "Ver modelos disponibles" }));
+    await screen.findByRole("button", { name: /modelo-del-plan/ });
+    expect(list).toHaveBeenCalledTimes(1);
+    list.mockRejectedValueOnce({ kind: "reconnect", message: "401" });
+    await userEvent.click(screen.getByRole("button", { name: "Actualizar modelos" }));
+    expect(state).toHaveTextContent("Volvé a conectar ChatGPT");
+    expect(screen.queryByRole("button", { name: /modelo-del-plan/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Reconectar ChatGPT" }));
+    await waitFor(() => expect(state).toHaveTextContent(`Disponible con ChatGPT: ${allowed.id}`));
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([{ models: [] }, { models: [allowed] }])("doesn't silently replace a model missing from the plan: $models", async ({ models }) => {
+    await withSubscription("retirado");
+    vi.spyOn(api, "chatgptModels").mockResolvedValue(models);
+    const select = vi.spyOn(api, "selectTeacher");
+    render(<Settings onBack={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId("connection-state")).toHaveTextContent(models.length ? "retirado no está disponible" : "no devolvió modelos"));
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("a network failure offers a retry, not reconnection; chat reuses the recovered list", async () => {
+    await withSubscription(allowed.id);
+    const list = vi.spyOn(api, "chatgptModels").mockRejectedValueOnce({kind:"unavailable", message:"Sin red"}).mockResolvedValue([allowed]);
+    const { unmount } = render(<Settings onBack={() => {}} />);
+    await screen.findByText("Sin red");
+    expect(screen.queryByRole("button", { name: "Reconectar ChatGPT" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Ver modelos disponibles" }));
+    await screen.findByRole("button", { name: /modelo-del-plan/ });
+    unmount();
+    const { container } = render(<TeacherPicker onSettings={() => {}} />);
+    // jsdom has no modal top layer; WebView2 covers the real dialog interaction.
+    const dialog = container.querySelector("dialog")!;
+    dialog.showModal = () => dialog.setAttribute("open", "");
+    await userEvent.click(await screen.findByRole("button", { name: `Elegir modelo del profesor: ${allowed.id}` }));
+    expect(await within(dialog).findByRole("button", { pressed: true })).toHaveTextContent(allowed.id);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
 
   it("checks saved credentials, independently of the dropdown", async () => {
     const pending: (() => void)[] = [];
     vi.spyOn(api, "checkProvider").mockImplementation(() => new Promise((done) => { pending.push(done); }));
     render(<Settings onBack={() => {}} />);
     await screen.findByLabelText("Servicio");
+    await openManual();
     expect(screen.getByTestId("connection-state")).toHaveTextContent("Comprobando la conexión con OpenRouter");
     expect(screen.getByTestId("connection-state")).not.toHaveClass("warn-text");
     await userEvent.selectOptions(screen.getByLabelText("Servicio"), "anthropic");
@@ -267,6 +329,7 @@ describe("Settings › Conexión", () => {
     const pending: (() => void)[] = [];
     vi.spyOn(api, "checkProvider").mockImplementation((id) => id === "openrouter" ? new Promise((done) => { pending.push(done); }) : Promise.reject("401"));
     render(<Settings onBack={() => {}} />);
+    await openManual();
     await userEvent.selectOptions(await screen.findByLabelText("Servicio"), "anthropic");
     await userEvent.type(screen.getByLabelText("Clave de acceso"), "replacement-key");
     await userEvent.type(screen.getByLabelText("Modelo"), "test-model");
@@ -277,9 +340,12 @@ describe("Settings › Conexión", () => {
     expect(screen.getByTestId("connection-state")).toHaveTextContent("Anthropic");
   });
 
-  it("opens on one service, one key and one model", async () => {
+  it("offers ChatGPT first and keeps manual configuration available on demand", async () => {
     render(<Settings onBack={() => {}} />);
     expect(screen.getByRole("tab", { name: "Conexión" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("button", { name: "Conectar con ChatGPT" })).toBeVisible();
+    expect(screen.getByLabelText("Clave de acceso")).not.toBeVisible();
+    await openManual();
     expect(await screen.findByLabelText("Servicio")).toBeInTheDocument();
     expect(screen.getByLabelText("Clave de acceso")).toHaveAttribute("type", "password");
     expect(screen.getByLabelText("Modelo")).toBeInTheDocument();
@@ -289,6 +355,7 @@ describe("Settings › Conexión", () => {
 
   it("asks for a model before saving, and saves the chosen one as the only model", async () => {
     render(<Settings onBack={() => {}} />);
+    await openManual();
     const model = await screen.findByLabelText("Modelo");
     await userEvent.clear(model);
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
@@ -301,10 +368,40 @@ describe("Settings › Conexión", () => {
 
   it("asks for the key when the service has none", async () => {
     render(<Settings onBack={() => {}} />);
+    await openManual();
     await userEvent.selectOptions(await screen.findByLabelText("Servicio"), "anthropic");
     await userEvent.type(screen.getByLabelText("Modelo"), "algo");
     await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Pegá tu clave");
+  });
+});
+
+describe("Settings › navegación y carpetas", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("wraps arrow navigation, exposes linked panels, and has a single tab stop", async () => {
+    render(<Settings onBack={() => {}} />);
+    const tabs = screen.getAllByRole("tab");
+    tabs[0].focus();
+    const last = tabs[tabs.length - 1].textContent!;
+    for (const [keys, expected] of [["{ArrowLeft}", last], ["{Home}", "Conexión"], ["{ArrowRight}", "Mi espacio"], ["{End}", last]]) {
+      await userEvent.keyboard(keys);
+      const selected = screen.getByRole("tab", { name: expected });
+      expect(selected).toHaveFocus();
+      expect(tabs.filter(t => t.tabIndex === 0)).toEqual([selected]);
+      expect(screen.getByRole("tabpanel", { name: expected }).id).toBe(selected.getAttribute("aria-controls"));
+    }
+  });
+  it("only reports no folders after a successful read; retry never repeats a share", async () => {
+    let reject!: (reason: Error) => void;
+    const read = vi.spyOn(folderApi, "list").mockImplementationOnce(() => new Promise((_, no) => { reject = no; })).mockResolvedValue([]);
+    render(<Settings onBack={() => {}} initialTab="folders" />);
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando carpetas");
+    await act(async () => reject(new Error("sin acceso")));
+    expect(screen.getByRole("alert")).toHaveTextContent("No pude leer tus carpetas");
+    expect(screen.queryByText("Todavía no compartiste ninguna carpeta.")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar lectura" }));
+    await screen.findByText("Todavía no compartiste ninguna carpeta.");
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });
 

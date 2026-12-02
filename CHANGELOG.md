@@ -4,6 +4,20 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+## [0.12.1] - 2026-12-01
+
+### Nuevo
+- **Elegí el modelo desde el chat:** podés cambiar de profesor desde el inicio o dentro de una clase sin perder el mensaje que estabas escribiendo.
+
+### Mejorado
+- **Conexiones más claras:** ChatGPT y los servicios con clave tienen recorridos separados. Ajustes y el chat comparten el catálogo de modelos.
+- **Ajustes con teclado y en pantallas chicas:** las flechas, Inicio y Fin recorren las secciones. En ventanas angostas las pestañas pasan a otra fila en vez de quedar fuera de vista.
+
+### Corregido
+- **ChatGPT Plus/Pro en Windows:** Eureka conserva las autorizaciones largas al conectar o renovar la cuenta. Si la sesión guardada ya no sirve, podés volver a conectarla en Ajustes sin borrar tus clases.
+- **Disponibilidad del profesor:** si el plan ya no incluye tu modelo, Eureka te pide elegir otro. Un error de red no desconecta la cuenta.
+- **Carpetas compartidas:** si no se puede leer el registro, Eureka permite reintentar en vez de mostrar una lista vacía o sobrescribir los permisos.
+
 ## [0.12.0] - 2026-12-01
 
 ### Nuevo
@@ -140,6 +154,7 @@ Primera versión pública.
 - Consola de código en diez lenguajes.
 - Actualizaciones automáticas firmadas.
 
+[0.12.1]: https://github.com/Shugar03/eureka/releases/tag/v0.12.1
 [0.12.0]: https://github.com/Shugar03/eureka/releases/tag/v0.12.0
 [0.11.0]: https://github.com/Shugar03/eureka/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Shugar03/eureka/releases/tag/v0.10.0

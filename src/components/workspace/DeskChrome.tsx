@@ -66,7 +66,7 @@ export function DeskBar({ tabs, active, pick, close, home, search, customize }: 
   customize: () => void;
   tabs: { key: number; title: string }[]; active: number; pick: (id: number) => void; close: (id: number) => void; home: () => void; search: () => void;
 }) {
-  return <header className="desk-bar" data-has-work={tabs.length > 0}><span className="desk-wordmark"><img src={logo} alt="" />Eureka</span>
+  return <header className="desk-bar" data-has-work={tabs.length > 0}><span className="desk-wordmark"><img src={logo} alt="" />Eureka{import.meta.env.DEV && import.meta.env.MODE === "development" && <small className="dev-copy">Desarrollo</small>}</span>
     {tabs.length > 0 && <><nav className="desk-tabs" aria-label="Trabajos abiertos">{tabs.map(({ key, title }, i) =>
       <div key={key} className="desk-tab" data-active={active === key}>
         <button title={title} aria-label={`Trabajo: ${title}`} aria-current={active === key ? "page" : undefined} onClick={() => pick(key)}

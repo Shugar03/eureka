@@ -11,6 +11,8 @@ import { QuestionCard } from "./QuestionCard";
 import { ReadAloud } from "./a11y/ReadAloud";
 import { AttachButton, AttachChips, FolderButton, MicButton, sharedFolderText, useAttachments } from "./chat/ChatTools";
 import { Icon } from "./Icon";
+import { TeacherPicker } from "./chat/TeacherPicker";
+import { invalidateCatalogs } from "../lib/teacherModel";
 import { composeMessage } from "../lib/attachments";
 import { PlanTree } from "./PlanTree";
 import { PhaseBar } from "./PhaseBar";
@@ -124,6 +126,9 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
       try {
         await api.sendMessage(id, input, onEvent, hands.current.uiSnapshot());
       } catch (e) {
+        // A failed turn may be the first sign that the provider revoked access.
+        // Let Settings reverify instead of trusting the last successful lookup.
+        invalidateCatalogs();
         setError((prev) => prev ?? errorText(e));
       } finally {
         setStreaming("");
@@ -308,6 +313,7 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
             {session.title}
           </h1>
           <span className={`pill phase-${session.phase}`}>{PHASES.find((p) => p.id === session.phase)?.label ?? "Charla"}</span>
+          {active && <TeacherPicker disabled={busy || extracting} onSettings={onOpenSettings} />}
           {desk && !chatOnly && <button className="btn ghost small" aria-expanded={!!context} onClick={e => {
             if (context) closePanel();
             else { trigger.current = e.currentTarget; setPane(null); setContext("plan"); }

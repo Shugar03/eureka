@@ -627,7 +627,8 @@ async fn run_steps(state: &AppState, session_id: &str, ch: &Channel<AgentEvent>,
         ep.usage.step = Some(step as u32);
         let mut defs = tools::definitions_for(s.phase);
         // AC-219: the folder tools exist only once a folder is shared (nothing to pay otherwise).
-        let shared = state.folders.all();
+        // Fail closed on unreadable permissions without blocking unrelated lessons.
+        let shared = state.folders.all().unwrap_or_default();
         if s.phase == Phase::Chat && !shared.is_empty() {
             defs.as_array_mut().unwrap().extend(crate::folders::definitions());
         }

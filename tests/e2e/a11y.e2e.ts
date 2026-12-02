@@ -41,12 +41,13 @@ for (const theme of ["Tema oscuro", "Tema claro"] as const) {
     await setTheme(screen, theme);
     await audit(browser, `inicio sin configurar, ${theme}`);
 
-    await screen.getByRole("button", "Prefiero configurarlo a mano en Ajustes").click();
+    await screen.getByRole("button", "Conectar ChatGPT o abrir Ajustes").click();
     await audit(browser, `ajustes › conexión, ${theme}`);
     await screen.getByRole("tab", "Avanzado").click();
     await audit(browser, `ajustes › avanzado, ${theme}`);
     await screen.getByRole("tab", "Accesibilidad").click();
     await audit(browser, `ajustes › accesibilidad, ${theme}`);
+    await screen.getByRole("tab", "Avanzado").click();
     await screen.getByRole("checkbox", /Modo avanzado/).check();
     await screen.getByRole("tab", "Prompts").click();
     await audit(browser, `ajustes › prompts, ${theme}`);

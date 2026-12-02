@@ -78,19 +78,32 @@ import type {
   SettingsView,
   AccountView,
   ModelInfo,
+  ModelRef,
 } from "./types";
+
+export const CONNECTION_CHANGED = "eureka:connection-changed";
+export const CREDENTIALS_CHANGED = "eureka:credentials-changed";
+function credentialsChanged<T>(result: T): T {
+  window.dispatchEvent(new Event(CREDENTIALS_CHANGED));
+  return changed(result);
+}
+function changed<T>(result: T): T {
+  window.dispatchEvent(new Event(CONNECTION_CHANGED));
+  return result;
+}
 
 export const api = {
   getSettings: () => invoke<SettingsView>("get_settings"),
-  saveSettings: (input: SettingsInput) => invoke<SettingsView>("save_settings", { input }),
+  saveSettings: (input: SettingsInput) => invoke<SettingsView>("save_settings", { input }).then(credentialsChanged),
+  selectTeacher: (teacher: ModelRef) => invoke<void>("select_teacher", { teacher }).then(changed),
   listModels: (providerId: string) => invoke<string[]>("list_models", { providerId }),
   checkProvider: (providerId: string) => invoke<void>("check_provider", { providerId }),
   /** AC-158/159: one key → provider, model, context and a test call. */
-  quickSetup: (key: string, provider: string | null) => invoke<SetupOutcome>("quick_setup", { key, provider }),
+  quickSetup: (key: string, provider: string | null) => invoke<SetupOutcome>("quick_setup", { key, provider }).then(result => result.status === "done" ? credentialsChanged(result) : result),
   /** Cuenta con suscripción: el sign-in abre el navegador y vuelve solo. */
   chatgptStatus: () => invoke<AccountView | null>("chatgpt_status"),
-  chatgptConnect: () => invoke<AccountView>("chatgpt_connect"),
-  chatgptDisconnect: () => invoke<void>("chatgpt_disconnect"),
+  chatgptConnect: () => invoke<AccountView>("chatgpt_connect").then(credentialsChanged),
+  chatgptDisconnect: () => invoke<void>("chatgpt_disconnect").then(credentialsChanged),
   /** Los modelos que la cuenta puede usar: dependen del plan, no de Settings. */
   chatgptModels: () => invoke<ModelInfo[]>("chatgpt_models"),
 

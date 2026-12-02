@@ -40,6 +40,19 @@ fn fingerprint(root: &Path) -> BTreeMap<String, String> {
 }
 
 #[test]
+fn unreadable_registry_is_not_empty_and_mutations_preserve_it() {
+    let root = tmp("registry");
+    let store = FolderStore::new(&root);
+    assert!(store.all().unwrap().is_empty());
+    put(&root, "folders.json", "incompleto");
+    assert!(store.all().is_err());
+    assert!(store.remove("f1").is_err());
+    assert_eq!(std::fs::read_to_string(&store.file).unwrap(), "incompleto");
+    std::fs::remove_file(&store.file).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
 fn nothing_outside_the_folder_is_reachable() {
     let root = tmp("bounds");
     let sibling = PathBuf::from(format!("{}2", root.display()));

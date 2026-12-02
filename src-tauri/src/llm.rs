@@ -379,10 +379,17 @@ async fn stream_responses(
         .await
         .context("no se pudo conectar con el proveedor")?;
 
-    let resp = check_status(resp).await?;
+    let resp = check_subscription_status(resp).await?;
     let mut parser = ResponsesParser::default();
     pump(resp, &mut parser, on_text, cancelled).await?;
     Ok(parser.finish())
+}
+
+async fn check_subscription_status(resp: reqwest::Response) -> Result<reqwest::Response> {
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(crate::oauth::Reconnect.into());
+    }
+    check_status(resp).await
 }
 
 async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response> {
@@ -863,7 +870,7 @@ pub async fn list_chatgpt_models(ep: &Endpoint) -> Result<Vec<ModelInfo>> {
         .send()
         .await
         .context("no se pudo conectar con el proveedor")?;
-    let resp = check_status(resp).await?;
+    let resp = check_subscription_status(resp).await?;
     Ok(parse_subscription_models(&resp.json().await?))
 }
 

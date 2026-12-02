@@ -375,6 +375,26 @@ impl SettingsStore {
         Ok(())
     }
 
+    /// Switch the teacher without touching credentials or auxiliary roles.
+    pub fn select_teacher(&self, mut teacher: ModelRef) -> Result<()> {
+        teacher.model = teacher.model.trim().to_string();
+        anyhow::ensure!(!teacher.model.is_empty(), "Elegí un modelo.");
+        let mut s = self.load();
+        if !s.providers.iter().any(|p| p.id == teacher.provider_id) {
+            let provider = self.provider_or_builtin(&teacher.provider_id).ok_or_else(|| anyhow::anyhow!("Ese servicio ya no está configurado."))?;
+            s.providers.push(provider);
+        }
+        if teacher.model == s.roles.teacher.model && teacher.provider_id == s.roles.teacher.provider_id && teacher.context_k.is_none() {
+            teacher.context_k = s.roles.teacher.context_k;
+        }
+        s.roles.teacher = teacher;
+        std::fs::create_dir_all(&self.dir)?;
+        let tmp = self.dir.join("teacher-settings.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&s)?)?;
+        std::fs::rename(tmp, self.settings_path())?;
+        Ok(())
+    }
+
     /// A provider by id, or the built-in one if the person had removed it.
     pub fn provider_or_builtin(&self, id: &str) -> Option<Provider> {
         self.load().providers.into_iter().find(|p| p.id == id).or_else(|| BUILTIN.iter().find(|(b, ..)| *b == id).map(|(id, label, url)| Provider { id: id.to_string(), label: label.to_string(), base_url: url.to_string() }))

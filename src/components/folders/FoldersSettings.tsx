@@ -10,17 +10,28 @@ import { Icon } from "../Icon";
 export function FoldersSettings() {
   const [list, setList] = useState<SharedFolder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
   const [armed, setArmed] = useState<string | null>(null);
 
   useEffect(() => {
-    folderApi.list().then(setList).catch(() => setList([]));
-  }, []);
+    let current = true;
+    folderApi.list().then(result => { if (current) setList(result); })
+      .catch(e => { if (current) setReadError(errorText(e)); });
+    return () => { current = false; };
+  }, [revision]);
+
+  const reload = () => {
+    setReadError(null);
+    setList(null);
+    setRevision(n => n + 1);
+  };
 
   const run = async (f: () => Promise<SharedFolder[] | SharedFolder | null>) => {
     setError(null);
     try {
       await f();
-      setList(await folderApi.list());
+      reload();
     } catch (e) {
       setError(errorText(e));
     }
@@ -29,11 +40,11 @@ export function FoldersSettings() {
   return (
     <div className="stack">
       <section className="card fo-intro" aria-label="Carpetas de trabajo">
-        <h2>Carpetas de trabajo</h2>
+        <h2><Icon name="folder" />Carpetas de trabajo</h2>
         <p className="muted small">
-          Compartí carpetas de esta computadora para que el profesor pueda mirarlas, ordenarlas y crear documentos (Excel, Word, notas) adentro. Solo ve las carpetas que elijas, nunca el resto. Los cambios siempre te los propone en un plan que aplicás vos, nada se borra ni se pisa (lo que sobra va a una papelera de Eureka dentro de la misma carpeta) y cada plan se puede deshacer.
+          El profesor solo ve las carpetas que elijas. Vos aprobás los cambios y podés deshacerlos.
         </p>
-        <p className="muted small">Lo que el profesor lee de tus archivos viaja a tu proveedor del modelo, como lo que escribís en el chat. Los archivos ocultos y los que parecen claves o contraseñas nunca se leen.</p>
+        <p className="muted small">El texto que lea se envía a tu servicio de IA, igual que un mensaje del chat.</p>
         <div className="row">
           <button className="btn primary" onClick={() => run(() => folderApi.share(true))}>
             <Icon name="folder" size={16} /> Compartir una carpeta
@@ -45,6 +56,10 @@ export function FoldersSettings() {
           </p>
         )}
       </section>
+      {readError !== null ? <div>
+        <p className="error-text" role="alert">No pude leer tus carpetas compartidas. {readError}</p>
+        <button className="btn small" onClick={reload}>Reintentar lectura</button>
+      </div> : list === null && <p className="muted small" role="status">Cargando carpetas…</p>}
       {list && list.length > 0 && (
         <ul className="fo-list" aria-label="Carpetas compartidas">
           {list.map((f) => (
