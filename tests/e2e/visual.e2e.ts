@@ -16,6 +16,7 @@ const freezeClock = (browser: Browser) =>
   browser.evaluate(() => {
     const set = (sel: string, text: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.textContent = text));
     set(".eyebrow", "Buenas");
+    set(".desk-folio span:last-child", "lunes, 26 de octubre");
     set(".aside-title", "Hoy puede ser un gran día");
     const quote = document.querySelector<HTMLElement>("[data-testid=quote-text]");
     if (quote) quote.textContent = "“La paciencia es amarga, pero su fruto es dulce.”";
@@ -48,6 +49,7 @@ for (const [t, tag] of [["Tema oscuro", "oscuro"], ["Tema claro", "claro"]] as c
     await finishProbe(screen);
     await expect(pending(screen)).toHaveAttribute("data-purpose", "predict");
     await expect(screen).toHaveScreenshot(`sesion-ensenar-${tag}.png`, opts);
+    await screen.getByRole("button", "Ver plan").click();
     await expect(screen.getByTestId("plan-tree")).toHaveScreenshot(`plan-${tag}.png`, opts);
   });
 

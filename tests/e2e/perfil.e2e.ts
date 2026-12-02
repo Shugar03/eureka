@@ -1,10 +1,11 @@
 // Harness audit M5/M10 — what the app knows about the learner, and forgetting it (AC-66; in Mi progreso since AC-113, inside «Lo que Eureka sabe de vos» since AC-199).
+import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 test("AC-66 ver y olvidar lo que la app sabe de vos", async ({ app, screen }) => {
   await app.open("/?withProfile");
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Mi progreso").click({ timeout: 30_000 });
+  await goTo(screen, "Mi progreso");
   // AC-210: the memory is folded at the end of Mi progreso.
   await screen.getByText("Corregir lo que Eureka anotó").click();
   const me = screen.getByRole("region", "Lo que Eureka sabe de vos");

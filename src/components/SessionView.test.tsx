@@ -24,11 +24,13 @@ const base = (over: Partial<Session> = {}): Session => ({
 
 let session: Session;
 let sent: unknown[];
+let receipts: unknown[];
 let turn: (ch: Channel<AgentEvent>) => Promise<void>;
 
 beforeEach(() => {
   session = base();
   sent = [];
+  receipts = [];
   turn = async (ch) => {
     ch.onmessage({ type: "done" });
   };
@@ -40,6 +42,7 @@ beforeEach(() => {
       return turn(a.onEvent as Channel<AgentEvent>);
     }
     if (cmd === "stop_agent") return null;
+    if (cmd === "acknowledge_ui") { receipts.push(a); return null; }
     if (cmd === "import_book") return { id: "b1", title: a.title, sections: 3 };
     if (cmd === "get_settings") return { roles: {}, providers: [], accessibility: {} };
     throw `unexpected ${cmd}`;
@@ -51,6 +54,14 @@ const renderView = (props: Partial<Parameters<typeof SessionView>[0]> = {}) =>
   render(<SessionView id="s1" onBack={() => {}} onOpenSettings={() => {}} onChanged={() => {}} onOpenGraph={() => {}} onOpenCode={() => {}} onOpenScreen={() => {}} onOpenExam={() => {}} onOpenDeck={() => {}} onOpenPractice={() => {}} onUiCommand={() => {}} uiSnapshot={() => ""} onOpenRoute={() => {}} onOpenSession={() => {}} {...props} />);
 
 describe("SessionView", () => {
+  it("reports a rejected async UI action instead of confirming its dispatch", async () => {
+    session = base({ messages: [{ role: "user", content: "actualizá mi perfil" }] });
+    turn = async ch => ch.onmessage({ type: "ui", receipt: "r1", command: { command: "set_profile", first_name: "Ana", career: null, school: null, treatment: null } });
+    renderView({ onUiCommand: async () => { throw new Error("No se pudo guardar el perfil"); } });
+    await vi.waitFor(() => expect(receipts).toEqual([{ receipt: "r1", applied: false }]));
+    expect(await screen.findByText(/No se pudo guardar el perfil/)).toBeInTheDocument();
+  });
+
   it("shows loading, then the transcript, and does not auto-run when the assistant spoke last", async () => {
     renderView();
     expect(screen.getByText("Cargando…")).toBeInTheDocument();

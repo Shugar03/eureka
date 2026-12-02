@@ -70,7 +70,7 @@ export function ClassesScreen({ onOpenSettings, onOpenDeck, onStudy }: Props) {
   const busy = recorder.state !== "idle";
 
   return (
-    <div className="practice-screen classes">
+    <div className="practice-screen classes" data-work-busy={busy}>
       <header className="chat-head">
         <h1 className="chat-title">Clases</h1>
       </header>

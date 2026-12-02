@@ -2,13 +2,12 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
-import { answer, finishProbe, phase, startSession } from "./helpers.ts";
+import { answer, finishDerivative, finishProbe, finishTangent, goTo, phase, showContext, startSession } from "./helpers.ts";
 
-const nav = (screen: Screen) => screen.getByRole("navigation", "Navegación");
 
 async function say(app: App, screen: Screen, text: string, open = true) {
   if (open) await app.open("/");
-  else await nav(screen).getByRole("button", "Nueva sesión").click();
+  else await goTo(screen, "Nueva sesión");
   await screen.getByLabel("Mensaje").fill(text);
   await screen.getByRole("button", "Enviar").click();
 }
@@ -54,7 +53,7 @@ test("AC-163 un ejercicio de programación: se ajusta el tema y se genera en Có
 test("AC-160 duraciones del pomodoro y perfil, pedidos en el chat", async ({ app, screen }) => {
   await say(app, screen, "poné el pomodoro de 50 y descanso de 10");
   await expect(screen.getByText("Pomodoro: foco 50 min, descanso 10 min")).toBeVisible({ timeout: 30_000 });
-  await expect(screen.getByRole("region", "Pomodoro")).toContainText("50:00");
+  await expect(screen.getByRole("button", /^Abrir Pomodoro/)).toContainText("50:00");
   await say(app, screen, "me llamo Ana", false);
   await expect(screen.getByText("Actualizó tu perfil")).toBeVisible({ timeout: 30_000 });
 });
@@ -84,8 +83,9 @@ test("AC-162 practicar desde el chat con las ideas del grafo", async ({ app, scr
   await startSession(app, screen, "qué es una derivada");
   await finishProbe(screen);
   await answer(screen, { text: "una recta", confidence: 3 });
-  await answer(screen, { option: "En la tangente", confidence: 4 });
-  await answer(screen, { option: "6", confidence: 5 });
+  await finishTangent(screen);
+  await finishDerivative(screen);
+  await showContext(screen, "Plan");
   await expect(phase(screen, "Listo")).toHaveAttribute("aria-current", "step", { timeout: 10_000 });
   await expect(screen.getByTestId("graph-banner")).toContainText("Guardado", { timeout: 10_000 });
 

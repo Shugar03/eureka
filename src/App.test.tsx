@@ -44,10 +44,13 @@ describe("App (jsdom + fake backend)", () => {
     await userEvent.click(screen.getByRole("button", { name: /Enviar/ }));
 
     expect(await pendingQuestion()).toHaveTextContent("pendiente 2");
+    await userEvent.click(screen.getByRole("button", { name: "Ver plan" }));
     expect(screen.getByRole("list", { name: "Fases" }).querySelector("[aria-current='step']")).toHaveTextContent("Medir");
 
     await answer({ text: "sube 2", confidence: 4 });
+    await userEvent.click(screen.getByRole("button", { name: "Diagnóstico" }));
     expect(await screen.findByText("sólido")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Plan" }));
     await screen.findByText("Crece sin límite", {}, { timeout: 5000 });
     await answer({ option: "A 0", confidence: 3 });
 
@@ -55,9 +58,7 @@ describe("App (jsdom + fake backend)", () => {
     expect(screen.getByRole("list", { name: "Fases" }).querySelector("[aria-current='step']")).toHaveTextContent("Enseñar");
     expect(screen.getByTestId("plan-derivada")).toHaveAttribute("data-status", "pending");
 
-    // The sidebar learned about the session.
-    const nav = screen.getByRole("navigation", { name: "Navegación" });
-    expect(within(nav).getByRole("button", { name: "qué es una derivada" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Trabajo: qué es una derivada" })).toHaveAttribute("aria-current", "page");
   }, 20_000); // the whole goal → probe → plan flow; slow when the suite runs in parallel
 });
 
@@ -85,6 +86,7 @@ describe("App shell", () => {
 
   it("starts from an example and deletes with confirmation", async () => {
     render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: /Tu día/ }));
     await userEvent.click(screen.getByRole("button", { name: "Qué es la entropía en termodinámica" }));
     await pendingQuestion();
     await userEvent.click(screen.getByRole("button", { name: "Volver a Sesiones" }));
@@ -109,7 +111,8 @@ describe("App shell", () => {
     await userEvent.click(screen.getByRole("button", { name: "Ajustes" }));
     await screen.findByRole("heading", { name: "Ajustes" });
     expect(screen.queryByRole("heading", { name: "¿Qué querés entender?" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Grafo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Más" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Grafo/ }));
     expect(await screen.findByRole("heading", { name: "Grafo de conocimiento" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Ajustes" })).not.toBeInTheDocument();
   });
@@ -141,6 +144,8 @@ describe("App: chat first (AC-89, AC-90)", () => {
     await userEvent.click(screen.getByRole("button", { name: /Enviar/ }));
     expect(await screen.findByText("Empezó a aprender: la derivada")).toBeInTheDocument();
     expect(await pendingQuestion()).toHaveTextContent("pendiente 2");
+    await userEvent.click(screen.getByRole("button", { name: "Ver plan" }));
+    await userEvent.click(screen.getByRole("button", { name: "Diagnóstico" }));
     expect(await screen.findByText("Diagnóstico", { selector: "h2" })).toBeInTheDocument();
   });
 
@@ -185,13 +190,12 @@ describe("App: the agent runs the app's controls (AC-122)", () => {
     );
     await say("empezá un pomodoro de 40 min");
     expect(await screen.findByText("Empezó un pomodoro de 40 min")).toBeInTheDocument();
-    const pomo = screen.getByRole("region", { name: "Pomodoro" });
-    expect(await within(pomo).findByRole("button", { name: "Pausar" })).toBeInTheDocument();
-    expect(within(pomo).getByTestId("pomo-time")).toHaveTextContent(/^(40:00|39:5\d)$/);
+    const clock = screen.getByRole("button", { name: /^Abrir Pomodoro/ });
+    expect(clock).toHaveTextContent(/40:00|39:5\d/);
 
     await userEvent.type(await screen.findByRole("textbox", { name: "Mensaje" }), "pausá el pomodoro");
     await userEvent.click(screen.getByRole("button", { name: /Enviar/ }));
-    expect(await within(pomo).findByRole("button", { name: "Seguir" })).toBeInTheDocument();
+    await vi.waitFor(() => expect(JSON.parse(localStorage.getItem("la.pomodoro") ?? "{}").running).toBe(false));
     expect(screen.getByText("Pausó el pomodoro")).toBeInTheDocument();
 
     await userEvent.type(await screen.findByRole("textbox", { name: "Mensaje" }), "poné el modo claro");

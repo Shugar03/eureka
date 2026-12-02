@@ -36,21 +36,20 @@ export function useUiControl() {
         return pomo.reset();
       case "set_theme":
         return ws.setTheme(c.theme);
-      case "set_wallpaper":
-        return ws.update({ wallpaper: c.wallpaper === "auto" ? { kind: "auto" } : c.wallpaper === "none" ? { kind: "none" } : { kind: "preset", id: c.wallpaper }, palette: [] });
       case "set_accent":
         return ws.update({ accent: c.accent === "auto" ? null : c.accent });
       case "set_sound":
         return pomo.setSound(applySoundCommand(pomo.sound, c));
       case "set_reminders":
-        return saveReminderSettings(applyReminderCommand(loadReminderSettings(), c));
+        if (!saveReminderSettings(applyReminderCommand(loadReminderSettings(), c))) throw new Error("No se pudieron guardar los recordatorios.");
+        return;
       case "set_accessibility":
-        return void acc.update(applyAccessibilityCommand(acc.a, c));
+        return acc.update(applyAccessibilityCommand(acc.a, c));
       // AC-160: durations and the profile, as the person asked in the chat.
       case "set_pomodoro":
         return pomo.setSettings(validSettings({ ...pomo.settings, ...(c.focus != null && { focus: c.focus }), ...(c.short != null && { short: c.short }), ...(c.long != null && { long: c.long }), ...(c.every != null && { every: c.every }) }));
       case "set_profile":
-        return void identityApi
+        return identityApi
           .get()
           .then((i) =>
             identityApi.save({
@@ -60,8 +59,7 @@ export function useUiControl() {
               ...(c.career != null && { career: c.career }),
               ...(c.treatment != null && { treatment: c.treatment === "ninguno" ? "" : c.treatment }),
             }),
-          )
-          .catch(() => {});
+          );
     }
   }, []);
 

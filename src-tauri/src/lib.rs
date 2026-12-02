@@ -38,6 +38,7 @@ mod session;
 mod settings;
 mod study;
 mod tools;
+mod turn;
 mod update;
 mod usage;
 mod vision;
@@ -52,7 +53,6 @@ use session::{Session, SessionStore, SessionSummary};
 use settings::{SettingsInput, SettingsStore, SettingsView};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Channel;
 use tauri::{Manager, State};
@@ -91,13 +91,14 @@ pub struct AppState {
     /// Toolchains found on this PC (detected once, on demand).
     runtimes: tokio::sync::Mutex<Option<Vec<runner::Runtime>>>,
     /// Cancel flags of sessions with a turn in progress.
-    running: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    running: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
     /// The local speech model (Parakeet or Whisper), loaded on the first dictation and kept for the next ones.
     local_speech: Arc<Mutex<Option<local_speech::Engine>>>,
     /// AC-187: the OCR sessions, created on the first scanned page and kept.
     ocr: Arc<Mutex<Option<ocr::Engine>>>,
     /// What the screen last said it is doing (pomodoro, theme, reminders…): lives only in memory.
     ui: Mutex<String>,
+    ui_receipts: Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
     /// AC-154: a `.eureka` Eureka was opened with, until the screen asks for it.
     opened: Mutex<Option<PathBuf>>,
     /// AC-169: research running in the background.
@@ -136,6 +137,7 @@ impl AppState {
             local_speech: Arc::new(Mutex::new(None)),
             ocr: Arc::new(Mutex::new(None)),
             ui: Mutex::new(String::new()),
+            ui_receipts: Mutex::new(HashMap::new()),
             opened: Mutex::new(None),
             research: research::Background::default(),
             usage: Arc::new(usage::UsageLog::new(&data_dir)),
@@ -720,7 +722,7 @@ async fn send_message(
     if let Some(ui) = ui {
         state.set_ui_snapshot(&ui);
     }
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = tokio::sync::watch::channel(false).0;
     {
         let mut running = state.running.lock().unwrap();
         if running.contains_key(&id) {
@@ -751,9 +753,16 @@ async fn send_message(
 }
 
 #[tauri::command]
+fn acknowledge_ui(state: State<'_, AppState>, receipt: String, applied: bool) {
+    if let Some(tx) = state.ui_receipts.lock().unwrap().remove(&receipt) {
+        let _ = tx.send(applied);
+    }
+}
+
+#[tauri::command]
 fn stop_agent(state: State<'_, AppState>, id: String) {
     if let Some(flag) = state.running.lock().unwrap().get(&id) {
-        flag.store(true, Ordering::Relaxed);
+        flag.send_replace(true);
     }
 }
 
@@ -1843,6 +1852,7 @@ pub fn run() {
             forget_learner,
             send_message,
             stop_agent,
+            acknowledge_ui,
             list_prompts,
             save_prompt,
             reset_prompt,

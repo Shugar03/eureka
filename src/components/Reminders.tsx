@@ -28,8 +28,9 @@ export function loadReminderSettings(): ReminderSettings {
 export function saveReminderSettings(s: ReminderSettings) {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+    return true;
   } catch {
-    /* ignore */
+    return false;
   }
 }
 

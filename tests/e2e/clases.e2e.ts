@@ -1,6 +1,7 @@
 // features/clases.feature — AC-146..AC-148 (web, scripted backend).
 import { test, type Browser } from "@e2e-dev/web";
 import { expect } from "e2e";
+import { goTo } from "./helpers.ts";
 
 /** A silent microphone, parts of 1.5 s instead of 50, and a voice that records what it reads. */
 async function fakeClassroom(browser: Browser) {
@@ -38,8 +39,8 @@ async function fakeClassroom(browser: Browser) {
 test("AC-146 AC-147 AC-148 grabar una clase, transcribirla de a partes y estudiar con sus apuntes", async ({ app, screen, browser }) => {
   await app.open("/?panel");
   await fakeClassroom(browser);
-  const nav = screen.getByRole("navigation", "Navegación");
-  await nav.getByRole("button", "Clases").click({ timeout: 30_000 });
+
+  await goTo(screen, "Clases");
 
   const form = screen.getByRole("region", "Grabar una clase");
   await form.getByLabel("Materia de la clase").selectOption({ label: "Análisis II" });
@@ -75,13 +76,13 @@ test("AC-146 AC-147 AC-148 grabar una clase, transcribirla de a partes y estudia
   await screen.getByRole("button", "Escuchar las tarjetas").click();
   await expect.poll(() => browser.evaluate(() => (window as unknown as { __spoken: () => string | undefined }).__spoken() ?? "", null)).toContain("Tarjeta 1.");
 
-  await nav.getByRole("button", "Mi cursada").click();
+  await goTo(screen, "Mi cursada");
   await expect(screen.getByRole("region", "Fechas importantes")).toContainText("Primer parcial");
 });
 
 test("AC-146 sin Voz elegida, explica qué falta y lleva a Ajustes", async ({ app, screen }) => {
   await app.open("/?noSpeech");
-  await screen.getByRole("navigation", "Navegación").getByRole("button", "Clases").click({ timeout: 30_000 });
+  await goTo(screen, "Clases");
   const form = screen.getByRole("region", "Grabar una clase");
   await expect(form).toContainText("hace falta elegir la Voz");
   await form.getByRole("button", "Elegir la Voz en Ajustes").click();

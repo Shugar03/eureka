@@ -5,7 +5,7 @@
 //
 // Two views of the same demo: a compact card in the chat (DemoFrame) and a docked
 // panel on the right (DemoPane) that replaces the plan while it is open.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 export const DEMO_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
 
@@ -135,7 +135,7 @@ const STAGE_PAD = 10;
  * as a whole so every part of it (illustration, controls, text) is visible without scrolling, as large
  * as the window allows. "100 %" shows it at real size with its own scroll.
  */
-export function DemoPane({ title, html, width, onWidth, onClose }: { title: string; html: string; width: number; onWidth: (w: number) => void; onClose: () => void }) {
+export function DemoPane({ title, html, width, onWidth, onClose, children }: { title: string; html: string; width: number; onWidth: (w: number) => void; onClose: () => void; children?: ReactNode }) {
   const [inverted, toggleInvert] = useInvert();
   const [fit, setFit] = useState(savedFit);
   const [maximized, setMaximized] = useState(false);
@@ -261,6 +261,7 @@ export function DemoPane({ title, html, width, onWidth, onClose }: { title: stri
       {!maximized && (
         <div className="pane-grip" role="separator" aria-orientation="vertical" aria-label="Cambiar el ancho del panel" aria-valuenow={width} aria-valuemin={PANE_MIN} aria-valuemax={PANE_MAX} tabIndex={0} onPointerDown={startDrag} onKeyDown={gripKey} />
       )}
+      {!maximized && children}
       <header className="pane-head">
         <span className="pane-title" title={title}>
           {title}

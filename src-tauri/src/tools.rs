@@ -256,14 +256,13 @@ pub fn definitions() -> Value {
           "Mira cómo viene la persona en la app: exámenes y fechas, tarjetas para hoy, minutos de estudio, sesiones y libros. Usala para contestar «¿cómo vengo?», «¿qué tengo para hoy?» o antes de sugerir qué estudiar. Solo lee; no cambia nada.",
           json!({ "type": "object", "properties": {} })),
         f("ui_command",
-          "EJECUTA ya un control de la app que la persona pidió en sus palabras (\"pausá el pomodoro\", \"modo claro\", \"apagá el sonido\"). Si lo sugerís vos, no: ofrecé un botón con propose_action. Campos por command: pomodoro_start minutes (5-90, por defecto 25); set_theme theme; set_wallpaper wallpaper; set_accent accent (\"auto\" o #rrggbb); set_sound enabled (todos los sonidos), tick_tock (tic-tac final); set_reminders stand_minutes, water_minutes (cada cuántos minutos avisar que se pare / tome agua, 10-240, 0 apaga); set_accessibility text_size, spacing, reduce_motion, read_aloud, easy_reading, literal, short_steps, dictation; set_pomodoro focus (5-120), short (1-60), long (1-90) en minutos, every (2-8 focos hasta el descanso largo); set_profile first_name, school, career, treatment: solo lo que la persona dijo de sí.",
+          "EJECUTA ya un control de la app que la persona pidió en sus palabras (\"pausá el pomodoro\", \"modo claro\", \"apagá el sonido\"). Si lo sugerís vos, no: ofrecé un botón con propose_action. Campos por command: pomodoro_start minutes (5-90, por defecto 25); set_theme theme; set_accent accent (\"auto\" o #rrggbb); set_sound enabled (todos los sonidos), tick_tock (tic-tac final); set_reminders stand_minutes, water_minutes (cada cuántos minutos avisar que se pare / tome agua, 10-240, 0 apaga); set_accessibility text_size, spacing, reduce_motion, read_aloud, easy_reading, literal, short_steps, dictation; set_pomodoro focus (5-120), short (1-60), long (1-90) en minutos, every (2-8 focos hasta el descanso largo); set_profile first_name, school, career, treatment: solo lo que la persona dijo de sí.",
           json!({
             "type": "object",
             "properties": {
-              "command": { "type": "string", "enum": ["pomodoro_start", "pomodoro_pause", "pomodoro_resume", "pomodoro_skip", "pomodoro_reset", "set_theme", "set_wallpaper", "set_accent", "set_sound", "set_reminders", "set_accessibility", "set_pomodoro", "set_profile"] },
+              "command": { "type": "string", "enum": ["pomodoro_start", "pomodoro_pause", "pomodoro_resume", "pomodoro_skip", "pomodoro_reset", "set_theme", "set_accent", "set_sound", "set_reminders", "set_accessibility", "set_pomodoro", "set_profile"] },
               "minutes": { "type": "integer" },
               "theme": { "type": "string", "enum": ["dark", "light", "system"] },
-              "wallpaper": { "type": "string", "enum": ["auto", "none", "amanecer", "noche", "bosque", "atardecer", "oceano", "lavanda"] },
               "accent": { "type": "string" },
               "enabled": { "type": "boolean" },
               "tick_tock": { "type": "boolean" },
@@ -447,7 +446,6 @@ fn check_exam(a: &ExamArgs) -> Result<String, String> {
 }
 
 const THEMES: &[&str] = &["dark", "light", "system"];
-const WALLPAPERS: &[&str] = &["auto", "none", "amanecer", "noche", "bosque", "atardecer", "oceano", "lavanda"];
 const A11Y_FLAGS: &[&str] = &["spacing", "reduce_motion", "read_aloud", "easy_reading", "literal", "short_steps", "dictation"];
 
 /// AC-122: validates a `ui_command` and returns it normalised (what the screen runs)
@@ -477,10 +475,6 @@ pub fn check_ui_command(raw: &str) -> Result<(Value, String), String> {
         "set_theme" => {
             let t = one_of("theme", THEMES)?;
             (json!({ "command": cmd, "theme": t }), format!("tema {t}"))
-        }
-        "set_wallpaper" => {
-            let w = one_of("wallpaper", WALLPAPERS)?;
-            (json!({ "command": cmd, "wallpaper": w }), format!("fondo {w}"))
         }
         "set_accent" => {
             let c = a["accent"].as_str().map(str::trim).unwrap_or("");
@@ -1816,7 +1810,7 @@ mod tests {
             (json!({ "command": "pomodoro_start", "minutes": 500 }), "minutes va de 5 a 90"),
             (json!({ "command": "set_theme", "theme": "rojo" }), "theme tiene que ser"),
             (json!({ "command": "set_theme" }), "theme tiene que ser"),
-            (json!({ "command": "set_wallpaper", "wallpaper": "playa" }), "wallpaper tiene que ser"),
+            (json!({ "command": "set_wallpaper", "wallpaper": "playa" }), "comando desconocido"),
             (json!({ "command": "set_accent", "accent": "rojo" }), "accent tiene que ser"),
             (json!({ "command": "set_accent", "accent": "#12345" }), "accent tiene que ser"),
             (json!({ "command": "set_sound" }), "enabled y/o tick_tock"),

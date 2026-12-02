@@ -4,7 +4,6 @@ import { expect } from "e2e";
 import { goTo } from "./helpers.ts";
 import type { App, Screen } from "e2e";
 
-const nav = (screen: Screen) => screen.getByRole("navigation", "Navegación");
 
 async function open(app: App, screen: Screen, query: string, tab: string) {
   await app.open(`/${query}`);

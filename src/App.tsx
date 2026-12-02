@@ -8,6 +8,9 @@ import { SessionView } from "./components/SessionView";
 import { Settings, type SettingsTab } from "./components/Settings";
 import { AccessibilityProvider } from "./components/a11y/AccessibilityContext";
 import { useWorkspace, WorkspaceProvider } from "./components/workspace/WorkspaceContext";
+import { DeskBar, DeskIndex, DeskRail, DeskSessions } from "./components/workspace/DeskChrome";
+import { WorkPage } from "./components/workspace/WorkPage";
+import { isNamedWork, routeTitle, useWorkTabs, type Route } from "./components/workspace/workTabs";
 import { Onboarding } from "./components/Onboarding";
 import { useUiControl } from "./components/useUiControl";
 import { Sidebar } from "./components/Sidebar";
@@ -33,24 +36,9 @@ import { useStudyContext } from "./components/pomodoro/PomodoroContext";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { useHistoryBack } from "./lib/history";
 import "./App.css";
+import "./desk.css";
 
-type Route =
-  | { name: "home" }
-  | { name: "session"; id: string }
-  | { name: "graph" }
-  | { name: "library" }
-  | { name: "practice"; id: string | null }
-  | { name: "exams"; id: string | null; prefill?: RoutePrefill }
-  | { name: "cards"; id: string | null }
-  | { name: "agenda" }
-  | { name: "language" }
-  | { name: "companion" }
-  | { name: "academic" }
-  | { name: "classes" }
-  | { name: "progress" }
-  | { name: "routes"; id: string | null }
-  | { name: "code"; seed: CodeSeed | null }
-  | { name: "settings"; back: Route; tab?: SettingsTab };
+const classic = import.meta.env.DEV && new URLSearchParams(location.search).get("vista") === "clasica";
 
 export default function App() {
   return (
@@ -65,14 +53,11 @@ export default function App() {
 function AppShell() {
   const { setTheme, name, identity } = useWorkspace();
   const ui = useUiControl();
-  const [route, setRoute] = useState<Route>({ name: "home" });
-  // Bumped on every navigation, so going to a screen again (e.g. "Exámenes"
-  // from inside an exam) shows it from the start.
-  const [visit, setVisit] = useState(0);
-  const go = (r: Route) => {
-    setVisit((v) => v + 1);
-    setRoute(r);
-  };
+  const { active, tabs, dispatch } = useWorkTabs();
+  const [hosts] = useState(() => new Map<number, HTMLElement>());
+  const route = active.route;
+  const setRoute = useCallback((r: Route) => dispatch({ type: "open", route: r }), [dispatch]);
+  const go = (r: Route) => dispatch({ type: "open", route: r, restart: true });
   useHistoryBack(route, setRoute);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [palette, setPalette] = useState(false);
@@ -85,10 +70,6 @@ function AppShell() {
     setDrawer(false);
     setPalette(true);
   };
-  // The wallpaper only shows in full on the home screen; elsewhere it is a soft wash.
-  useEffect(() => {
-    document.documentElement.dataset.view = route.name === "home" ? "home" : "work";
-  }, [route.name]);
 
   const refresh = useCallback(() => {
     api
@@ -100,7 +81,7 @@ function AppShell() {
 
   // A pomodoro finished in a session is logged under it.
   const current = route.name === "session" ? sessions.find((s) => s.id === route.id) : undefined;
-  useStudyContext(current ? { kind: "session", id: current.id, title: current.title } : null);
+  useStudyContext(current ? { kind: "session", id: current.id, title: current.title } : null, route.name === "session");
 
   const home = () => setRoute({ name: "home" });
   const open = (id: string) => setRoute({ name: "session", id });
@@ -147,11 +128,11 @@ function AppShell() {
   };
   const agenda = () => setRoute({ name: "agenda" });
   const settings = (tab?: SettingsTab) =>
-    setRoute((r) => ({
+    setRoute({
       name: "settings",
-      back: r.name === "settings" ? r.back : r,
+      back: route.name === "settings" ? route.back : route,
       tab,
-    }));
+    });
 
   // AC-154: a `.eureka` opened with a double click (at launch, or handed over
   // by a second launch) goes to Tarjetas as a preview; nothing is imported blind.
@@ -294,7 +275,7 @@ function AppShell() {
       },
       {
         id: "workspace",
-        label: "Mi espacio: fondo, color de acento y nombre",
+        label: "Mi espacio: color de acento y nombre",
         group: "Apariencia",
         run: () => settings("workspace"),
       },
@@ -311,18 +292,25 @@ function AppShell() {
         run: () => open(s.id),
       })),
     ],
-    [sessions],
+    [sessions, route],
   );
 
   return (
     <>
-      <div className="wallpaper" aria-hidden />
-      <div className="shell">
+      <div className={`shell ${classic ? "" : "desk"}`}>
+        {!classic && <>
+          <DeskBar customize={() => settings("workspace")} tabs={tabs.filter(t => isNamedWork(t.route)).map(({ key, route: r }) => ({ key, title: r.name === "session" ? sessions.find(s => s.id === r.id)?.title ?? "Sesión" : routeTitle(r) }))}
+            active={active.key} pick={key => dispatch({ type: "pick", key })} close={key => {
+              if (hosts.get(key)?.querySelector('[data-work-busy="true"]')) return window.alert("Terminá o detené la actividad antes de cerrar este trabajo.");
+              dispatch({ type: "close", key });
+            }} home={home} search={openPalette} />
+          <DeskRail route={route} open={setRoute} settings={() => settings()} />
+        </>}
         <NavDrawer open={drawer} onOpen={() => setDrawer(true)} onClose={closeDrawer} onSearch={openPalette}>
-          <Sidebar
+          {(classic || drawer) && <Sidebar
             sessions={sessions}
             activeId={route.name === "session" ? route.id : null}
-            view={route.name}
+            view={route.name === "study" || route.name === "more" || route.name === "sessions" ? "home" : route.name}
             onHome={home}
             onOpen={open}
             onSettings={() => settings()}
@@ -343,11 +331,22 @@ function AppShell() {
             name={name}
             onWorkspace={() => settings("workspace")}
             footer={<PomodoroWidget />}
-          />
+          />}
         </NavDrawer>
         <main className="main">
+        {(classic ? [active] : tabs).map(({ key, route, visit }) => {
+          const visible = active.key === key;
+          // Streaming sessions and recorders must retain their effects until explicitly closed.
+          const live = route.name === "session" || route.name === "classes" || route.name === "code";
+          return <WorkPage key={key} id={key} active={visible} live={live} hosts={hosts}>
+          {(route.name === "study" || route.name === "more") && <DeskIndex section={route.name} open={go} />}
+          {route.name === "sessions" && <DeskSessions sessions={sessions} open={open} refresh={refresh} deleted={id => {
+            const work = tabs.find(t => t.route.name === "session" && t.route.id === id);
+            if (work) dispatch({ type: "close", key: work.key });
+          }} />}
           {route.name === "home" && (
             <Home
+              desk={!classic}
               name={name}
               onGo={(to) => (to === "exams" ? exams() : to === "cards" ? cards() : to === "practice" ? practice() : library())}
               sessions={sessions}
@@ -362,9 +361,11 @@ function AppShell() {
           )}
           {route.name === "session" && (
             <SessionView
+              desk={!classic}
+              active={visible}
               key={route.id}
               id={route.id}
-              onBack={home}
+              onBack={classic ? home : () => setRoute({ name: "sessions" })}
               onOpenSettings={() => settings()}
               onChanged={refresh}
               onOpenGraph={graph}
@@ -392,7 +393,7 @@ function AppShell() {
           {route.name === "exams" && <ExamScreen key={visit} initialId={route.id} prefill={route.prefill ?? null} onOpenSession={open} onChanged={refresh} onOpenDeck={(id) => cards(id)} onOpenCode={code} />}
           {route.name === "cards" && <CardsScreen key={visit} initialId={route.id} incoming={incoming} onIncomingDone={() => setIncoming(null)} />}
           {route.name === "agenda" && <AgendaScreen onOpenExam={(id) => exams(id)} onOpenAcademic={academic} />}
-          {route.name === "code" && <CodeScreen key={visit} seed={route.seed} />}
+          {route.name === "code" && <CodeScreen key={visit} seed={route.seed} active={visible} />}
           {route.name === "language" && <LanguageScreen key={visit} />}
           {route.name === "companion" && <CompanionScreen key={visit} />}
           {route.name === "academic" && <AcademicScreen key={visit} onOpenChat={home} onStudy={study} onOpenExam={(id) => exams(id)} onNewRoute={(p) => exams(null, p)} />}
@@ -400,6 +401,8 @@ function AppShell() {
           {route.name === "routes" && <RoutesScreen key={`${visit}-${route.id}`} initial={route.id} onOpenSession={open} onStudy={study} />}
           {route.name === "progress" && <ProgressScreen key={visit} onOpenScreen={openScreen} onOpenSession={open} onStudy={study} />}
           {route.name === "settings" && <Settings key={route.tab ?? "connection"} initialTab={route.tab} onBack={() => setRoute(route.back)} />}
+          </WorkPage>;
+        })}
         </main>
         <Reminders />
         <UpdateNotice />

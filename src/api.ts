@@ -113,6 +113,7 @@ export const api = {
     return invoke<void>("send_message", { id, input, ui, onEvent: ch });
   },
   stopAgent: (id: string) => invoke<void>("stop_agent", { id }),
+  acknowledgeUi: (receipt: string, applied: boolean) => invoke<void>("acknowledge_ui", { receipt, applied }),
 
   listPrompts: () => invoke<PromptView[]>("list_prompts"),
   savePrompt: (name: string, content: string) => invoke<void>("save_prompt", { name, content }),

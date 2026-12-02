@@ -7,6 +7,21 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 ### Corregido
 - **Proyectos de código:** «Crear desde plantilla» guarda y abre el proyecto sin error (AC-64).
 
+## [0.12.0] - 2026-12-01
+
+### Nuevo
+- **Mesa de estudio:** Inicio más despejado, pestañas para alternar entre la sesión y tus herramientas sin perder el borrador, y plan o diagnóstico a pedido. En pantallas chicas los trabajos abiertos pasan a un selector.
+
+### Mejorado
+- **Retomá o adjuntá un apunte desde el inicio:** la última sesión queda a mano y podés empezar desde tu material. Los temas usan superficies lisas y conservan tu color de acento.
+- **Ajustes avanzados:** encontrá modelos, proveedores, herramientas de estudio y datos en secciones desplegables con íconos.
+- **Más control sobre el tutor:** podés detenerlo aunque el proveedor esté en silencio. Si una acción falla dos veces sin cambios, el turno frena en vez de seguir gastando pedidos.
+
+### Corregido
+- **Tu consigna no desaparece en clases largas:** se conserva completa al recortar el historial. Si no entra en el modelo, Eureka te avisa en vez de responder a otra pregunta.
+- **Acciones confirmadas:** una respuesta interrumpida no ejecuta herramientas. El tutor espera confirmación de la pantalla antes de informar que aplicó un cambio.
+- **Investigación:** si falla el guardado, Eureka conserva el resultado para reintentar mientras la app siga abierta.
+
 ## [0.11.0] - 2026-11-20
 
 ### Nuevo
@@ -128,6 +143,7 @@ Primera versión pública.
 - Consola de código en diez lenguajes.
 - Actualizaciones automáticas firmadas.
 
+[0.12.0]: https://github.com/Shugar03/eureka/releases/tag/v0.12.0
 [0.11.0]: https://github.com/Shugar03/eureka/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Shugar03/eureka/releases/tag/v0.10.0
 [0.9.0]: https://github.com/Shugar03/eureka/releases/tag/v0.9.0

@@ -14,7 +14,7 @@ export async function startSession(app: App, screen: Screen, goal = GOAL, query 
 }
 
 /** The one question waiting for an answer. */
-export const pending = (screen: Screen) => screen.getByTestId("question-pending");
+export const pending = (screen: Screen) => screen.getByRole("main").getByRole("region", "Pregunta pendiente");
 
 export async function answer(
   screen: Screen,
@@ -40,6 +40,21 @@ export async function finishProbe(screen: Screen) {
   await expect(pending(screen)).toContainText("zoom infinito", { timeout: 10_000 });
 }
 
+/** AC-208: finishes the tangent node (choice + own-words explanation). */
+export async function finishTangent(screen: Screen) {
+  await answer(screen, { option: "En la tangente", confidence: 4 });
+  await expect(pending(screen)).toContainText("secante", { timeout: 15_000 });
+  await answer(screen, { text: "la tangente toca la curva en un solo punto", confidence: 4 });
+}
+
+/** AC-208: finishes the derivative node (choice + own-words explanation). */
+export async function finishDerivative(screen: Screen) {
+  await expect(pending(screen)).toContainText("Última:", { timeout: 15_000 });
+  await answer(screen, { option: "6", confidence: 5 });
+  await expect(pending(screen)).toContainText("¿Qué significa", { timeout: 15_000 });
+  await answer(screen, { text: "es la pendiente de la recta tangente", confidence: 5 });
+}
+
 export const phase = (screen: Screen, label: string) =>
   screen.getByRole("list", "Fases").getByRole("listitem").filter({ hasText: label });
 
@@ -54,13 +69,23 @@ export async function pick(question: ReturnType<Screen["getByRole"]>, option: Re
   } else await question.getByRole("radio", option).first().check();
 }
 
-/**
- * Goes to a screen of the sidebar. Grafo, Acompañamiento, Código and Idiomas live in the «Más» group,
- * which is collapsed until opened (or until one of its screens is the current one).
- */
-export async function goTo(screen: Screen, label: "Grafo" | "Acompañamiento" | "Código" | "Idiomas") {
+/** Navigate the real desktop rail, including the grouped tool indexes. */
+export async function goTo(screen: Screen, label: string) {
   const nav = screen.getByRole("navigation", "Navegación");
-  const item = nav.getByRole("button", label);
-  if (!(await item.isVisible())) await nav.getByText("Más").click();
-  await item.click({ timeout: 30_000 });
+  const group = ["Grafo", "Acompañamiento", "Mi progreso", "Mi cursada", "Agenda", "Clases"].includes(label) ? "Más"
+    : ["Mis rutas", "Práctica", "Exámenes", "Tarjetas", "Idiomas"].includes(label) ? "Estudiar" : null;
+  if (group) await nav.getByRole("button", group).click();
+  await (group ? screen.getByRole("main") : nav).getByRole("button", group ? new RegExp(`^${label}`) : label === "Nueva sesión" ? "Inicio" : label).click();
+  // A workspace tab can still be inside the last deck or exam. These flows
+  // request the tool's index, rather than resuming the current exercise.
+  if (label === "Tarjetas" || label === "Exámenes" || label === "Práctica") {
+    const index = screen.getByRole("button", `Volver a ${label}`);
+    if (await index.isVisible()) await index.first().click();
+  }
+}
+
+export async function showContext(screen: Screen, section: "Plan" | "Diagnóstico" = "Plan") {
+  const open = screen.getByRole("button", "Ver plan");
+  if (await open.isVisible()) await open.click();
+  await screen.getByRole("complementary").getByRole("button", section).click();
 }

@@ -8,8 +8,7 @@ use crate::tools::{self, Outcome};
 use crate::AppState;
 use anyhow::{anyhow, Result};
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use tokio::sync::watch;
 use tauri::ipc::Channel;
 
 /// Hard cap on model calls per learner turn (paid APIs: never loop forever).
@@ -25,7 +24,7 @@ pub enum AgentEvent {
     /// The persisted session after a step (plan, phase, messages...).
     Session { session: Box<Session> },
     /// A control the screen must run now (AC-122): the person asked for it in words.
-    Ui { command: serde_json::Value },
+    Ui { command: serde_json::Value, receipt: String },
     Error { message: String },
     Done,
 }
@@ -347,7 +346,7 @@ async fn refresh_summary(state: &AppState, s: &mut Session, upto: usize) {
         Ok(summary) => {
             s.summary = summary;
             s.summarized_upto = upto;
-            let _ = state.sessions.save(s);
+            // Persist with the teacher step, not the undelivered state notices.
         }
         Err(e) => eprintln!("resumen de la sesión: {e}"),
     }
@@ -486,17 +485,12 @@ pub fn deliver_research(state: &AppState, session_id: &str, in_turn: bool) -> Re
     if !in_turn && running.contains_key(session_id) {
         return Ok(false);
     }
-    let results = state.research.take_done(session_id);
-    if results.is_empty() {
-        return Ok(false);
-    }
-    let mut s = state.sessions.load(session_id)?;
-    let any = crate::research::patch(&mut s, results);
-    if any {
-        state.sessions.save(&mut s)?;
-    }
-    drop(running);
-    Ok(any)
+    state.research.deliver(session_id, |results| {
+        let mut s = state.sessions.load(session_id)?;
+        let any = crate::research::patch(&mut s, results);
+        if any { state.sessions.save(&mut s)?; }
+        Ok(any)
+    })
 }
 
 /// AC-219..AC-221: what a folder tool answers the teacher, and the meta the screen shows.
@@ -609,20 +603,27 @@ fn arrived_research(s: &mut Session) -> String {
     format!("\n## Llegó una investigación\nLa pediste antes y terminó recién: usala si sirve (citá las fuentes como [1], [2]); si no ayuda, seguí.\n{out}")
 }
 
-pub async fn run_turn(state: &AppState, session_id: &str, ch: &Channel<AgentEvent>, cancel: Arc<AtomicBool>) -> Result<()> {
+pub async fn run_turn(state: &AppState, session_id: &str, ch: &Channel<AgentEvent>, cancel: watch::Sender<bool>) -> Result<()> {
+    let result = crate::turn::scope(cancel.clone(), run_steps(state, session_id, ch, &cancel)).await;
+    if result.as_ref().is_err_and(|e| e.is::<crate::turn::Cancelled>()) { Ok(()) } else { result.map(|_| ()) }
+}
+
+async fn run_steps(state: &AppState, session_id: &str, ch: &Channel<AgentEvent>, cancel: &watch::Sender<bool>) -> Result<&'static str> {
     let mut researched = 0;
+    let mut last_failure = None;
+    let mut uncertain_ui = std::collections::HashSet::new();
     for step in 0..MAX_STEPS {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(());
+        if *cancel.borrow() {
+            return Ok("cancelled");
         }
         // AC-169: research that finished while this turn ran goes in before reading the session.
         deliver_research(state, session_id, true)?;
         let mut s = state.sessions.load(session_id)?;
         if s.pending_question.is_some() {
-            return Ok(());
+            return Ok("awaiting_learner");
         }
         // Rebuilt every step: a tool call may have changed the phase.
-        let mut ep = endpoint(state, &s).await?;
+        let mut ep = crate::turn::wait(endpoint(state, &s)).await?;
         ep.usage.step = Some(step as u32);
         let mut defs = tools::definitions_for(s.phase);
         // AC-219: the folder tools exist only once a folder is shared (nothing to pay otherwise).
@@ -635,10 +636,6 @@ pub async fn run_turn(state: &AppState, session_id: &str, ch: &Channel<AgentEven
         // Audit M7: the query is the goal plus what the plan names (more words to match).
         let query = std::iter::once(s.goal.as_str()).chain(s.plan.iter().map(|n| n.title.as_str())).collect::<Vec<_>>().join(" ");
         let known: Vec<&str> = crate::graph::relevant(&view, &query, 12).iter().map(|n| n.text.as_str()).collect();
-        let (mut wire, dropped) = crate::context::window(crate::context::compact(&s.messages), ep.context_tokens);
-        if dropped > 0 && dropped + 1 >= s.summarized_upto.max(1) + crate::context::SUMMARY_EVERY {
-            refresh_summary(state, &mut s, dropped + 1).await;
-        }
         // Audit M1–M4: stable system prompt; compacted, windowed history; state last.
         let system = state.prompts.phase_prompt(&s)?;
         let mut block = crate::prompts::state_block(&s, &known);
@@ -686,14 +683,31 @@ pub async fn run_turn(state: &AppState, session_id: &str, ch: &Channel<AgentEven
         if crate::memory::wants_history(&s) {
             block.push_str(&crate::memory::state_section(&state.sessions.all(), &s));
         }
-        if dropped > 0 && !s.summary.is_empty() {
-            block.push_str(&format!("\n## Lo que pasó antes en esta sesión\n{}\n", s.summary));
-        }
         block.push_str(&arrived_research(&mut s));
         if let Some(note) = crate::context::steps_note(step, MAX_STEPS) {
             block.push_str(&note);
         }
-        wire.push(crate::context::state_message(&block));
+        let history = crate::context::compact(&s.messages);
+        let mut state_msg = crate::context::state_message(&block);
+        let room = |msg: &Msg| crate::context::history_room(ep.context_tokens, &system, &defs, msg);
+        let (mut wire, dropped) = crate::context::window(&history, ep.context_tokens, room(&state_msg))?;
+        if dropped > 0 && dropped + 1 >= s.summarized_upto.max(1) + crate::context::SUMMARY_EVERY {
+            refresh_summary(state, &mut s, dropped + 1).await;
+        }
+        if dropped > 0 && !s.summary.is_empty() {
+            block.push_str(&format!("\n## Lo que pasó antes en esta sesión\n{}\n", s.summary));
+            let with_summary = crate::context::state_message(&block);
+            let remaining = room(&with_summary);
+            if crate::context::estimate_tokens(&wire) <= remaining {
+                state_msg = with_summary;
+            } else if let Ok((smaller, _)) = crate::context::window(&history, ep.context_tokens, remaining) {
+                wire = smaller;
+                state_msg = with_summary;
+            }
+            // If even the pinned input won't fit alongside the optional summary,
+            // use the already-budgeted request without it.
+        }
+        wire.push(state_msg);
 
         let _ = ch.send(AgentEvent::Activity { label: if step == 0 { "Pensando…".into() } else { "Pensando el siguiente paso…".into() } });
         let completion = llm::stream_chat(
@@ -703,16 +717,17 @@ pub async fn run_turn(state: &AppState, session_id: &str, ch: &Channel<AgentEven
             &defs,
             None,
             |t| {
+                crate::turn::text_received();
                 let _ = ch.send(AgentEvent::Text { delta: t.to_string() });
             },
-            || cancel.load(Ordering::Relaxed),
+            || *cancel.borrow(),
         )
         .await?;
 
         let had_calls = !completion.tool_calls.is_empty();
         if completion.text.is_empty() && !had_calls {
             // Audit M4: a silent first step leaves the learner with no signal.
-            return if step == 0 { Err(anyhow!("El modelo no respondió nada. Probá de nuevo o cambiá de modelo en Ajustes.")) } else { Ok(()) };
+            return Err(anyhow!("El modelo no respondió nada. Probá de nuevo o cambiá de modelo en Ajustes."));
         }
         s.messages.push(Msg {
             role: "assistant".into(),
@@ -722,19 +737,24 @@ pub async fn run_turn(state: &AppState, session_id: &str, ch: &Channel<AgentEven
             meta: None,
         });
 
-        if cancel.load(Ordering::Relaxed) && had_calls {
+        if *cancel.borrow() && had_calls {
             // Interrupted mid-stream: don't execute half-received calls.
             s.messages.last_mut().unwrap().tool_calls = None;
             state.sessions.save(&mut s)?;
             let _ = ch.send(AgentEvent::Session { session: Box::new(s) });
-            return Ok(());
+            return Ok("cancelled");
         }
 
         let mut asked = false;
         // Models sometimes send the very same call twice in one message: the second is skipped
         // (two identical plans or searches would only cost time and show twice).
         let mut seen_calls = std::collections::HashSet::new();
+        let results_start = s.messages.len();
         for call in &completion.tool_calls {
+            if *cancel.borrow() {
+                s.messages.push(Msg::tool(&call.id, "ignorada: turno detenido.", None));
+                continue;
+            }
             let args: serde_json::Value = serde_json::from_str(&call.function.arguments).unwrap_or(serde_json::Value::Null);
             if !seen_calls.insert((call.function.name.clone(), args.to_string())) {
                 s.messages.push(Msg::tool(&call.id, "ignorada: es la misma llamada que la anterior de este mensaje.", None));
@@ -782,7 +802,7 @@ pub async fn run_turn(state: &AppState, session_id: &str, ch: &Channel<AgentEven
             if call.function.name == crate::route::TOOL {
                 match crate::route::parse_args(&call.function.arguments) {
                     Err(e) => s.messages.push(Msg::tool(&call.id, format!("error: {e}"), None)),
-                    Ok(a) => match crate::route::propose(state, &a).await {
+                    Ok(a) => match crate::turn::wait(crate::route::propose(state, &a)).await {
                         Ok(p) => s.messages.push(Msg::tool(&call.id, crate::route::for_teacher(&p), Some(serde_json::json!({ "kind": "route_proposal", "proposal": p })))),
                         Err(e) => s.messages.push(Msg::tool(&call.id, format!("error: no pude armar la ruta ({e}). Decíselo en una frase y ofrecé intentarlo de nuevo."), None)),
                     },
@@ -815,11 +835,35 @@ pub async fn run_turn(state: &AppState, session_id: &str, ch: &Channel<AgentEven
                 continue;
             }
             match tools::apply(&mut s, call) {
-                Outcome::Result(r) => {
+                Outcome::Result(mut r) => {
                     // AC-122: a validated control is run by the screen, once, as it happens.
                     if call.function.name == "ui_command" && !r.starts_with("error:") {
                         if let Ok((command, _)) = tools::check_ui_command(&call.function.arguments) {
-                            let _ = ch.send(AgentEvent::Ui { command });
+                            let key = command.to_string();
+                            if !uncertain_ui.contains(&key) {
+                                let receipt = uuid::Uuid::new_v4().to_string();
+                                let (tx, rx) = tokio::sync::oneshot::channel();
+                                state.ui_receipts.lock().unwrap().insert(receipt.clone(), tx);
+                                let sent = ch.send(AgentEvent::Ui { command, receipt: receipt.clone() }).is_ok();
+                                if !sent {
+                                    r = "error: no se pudo enviar la acción a la pantalla.".into();
+                                } else {
+                                    let ack = crate::turn::wait(async {
+                                        Ok(tokio::time::timeout(std::time::Duration::from_secs(5), rx).await??)
+                                    }).await;
+                                    match ack {
+                                        Ok(true) => {}
+                                        Ok(false) => r = "error: la pantalla no pudo aplicar la acción.".into(),
+                                        Err(_) => {
+                                            uncertain_ui.insert(key);
+                                            r = "error: acción enviada sin confirmación; no afirmes que se aplicó ni la repitas.".into();
+                                        }
+                                    }
+                                }
+                                state.ui_receipts.lock().unwrap().remove(&receipt);
+                            } else {
+                                r = "ignorada: la acción ya se envió en este turno; usá el resultado anterior.".into();
+                            }
                         }
                     }
                     s.messages.push(Msg::tool(&call.id, r, None));
@@ -830,9 +874,17 @@ pub async fn run_turn(state: &AppState, session_id: &str, ch: &Channel<AgentEven
         }
         state.sessions.save(&mut s)?;
         let waiting = s.pending_question.is_some();
+        // Only identical, entirely failed batches count. Any successful tool or
+        // changed arguments/error gives the model another opportunity to repair.
+        let failed = !asked && had_calls && s.messages[results_start..].iter().all(|m| m.content.as_deref().is_some_and(|r| r.starts_with("error:")));
+        let signature = failed.then(|| completion.tool_calls.iter().zip(&s.messages[results_start..])
+            .map(|(c, m)| (c.function.name.clone(), c.function.arguments.clone(), m.content.clone())).collect::<Vec<_>>());
+        let stalled = signature.is_some() && signature == last_failure;
+        last_failure = signature;
         let _ = ch.send(AgentEvent::Session { session: Box::new(s) });
+        if stalled { return Err(anyhow!("La misma acción falló dos veces sin cambios. Frené para no seguir gastando pedidos.")); }
         if !had_calls || waiting {
-            return Ok(());
+            return Ok(if waiting { "awaiting_learner" } else { "completed" });
         }
     }
     Err(anyhow!("El agente alcanzó el límite de {MAX_STEPS} pasos en este turno. Escribí algo para continuar."))
