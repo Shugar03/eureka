@@ -1,8 +1,9 @@
 # Usar un agente ya instalado: propuesta de integración
 
 Objetivo: poder elegir «Usar mi agente instalado» sin pegar una clave ni
-darle al tutor permiso para operar la computadora. Es una propuesta, no un
-proveedor ya disponible en la app.
+darle al tutor permiso para operar la computadora. En esta versión el único
+agente habilitado para el chat es Antigravity en Windows; el resto queda
+visible solo como detectado o pendiente de autorización.
 
 Antes de elegir qué piloto publicar, ver la [revisión de términos por
 proveedor](terminos-agentes-locales.md). El piloto técnico de Devin no equivale
@@ -18,27 +19,15 @@ explícito para la interfaz ACP, no para sustituir una API de modelos.
 - **Consulta externa**: desde el selector de modelo, preparar una pregunta
   y revisar el texto antes de copiarlo. Copiar no ejecuta un agente. En
   Windows, la comprobación opcional de Antigravity solo negocia ACP.
-- **Laboratorio Antigravity**: en la copia *de desarrollo* de Windows,
-  `EUREKA_AGY_LAB=1` permite probar una consulta manual (18+). No habilita
-  ningún proveedor interno ni funciona en release. Desde PowerShell:
-
-  ```powershell
-  $env:LA_DATA_DIR = Join-Path $env:LOCALAPPDATA "Eureka-Agentes-Lab"
-  $env:EUREKA_AGY_LAB = "1"
-  npm run app
-  ```
-
-  Solo se admite el hash de la CLI 1.5.22 cuya firma de Google se verificó.
-  El cliente crea un perfil temporal y una sesión nueva por consulta, no pasa
-  claves del entorno ni servidores MCP, aplica permisos estrictos y deniega
-  herramientas. El proceso de Windows se asocia a un Job Object; al cancelar,
-  no se repite la pregunta. Un error de autenticación no activa otra cuenta
-  ni pago por API. Si la CLI no puede usar el login oficial desde el perfil
-  restringido, no copiar credenciales para solucionarlo.
-  **No publicar** hasta comprobar con una cuenta de prueba y material sintético
-  el recorrido real y el bloqueo de herramientas internas. En 1.5.22 incluso
-  `session/new` con un nombre de agente inexistente puede devolver una sesión;
-  ni el handshake ni el nombre prueban el aislamiento.
+- **Antigravity en Windows**: el chat puede usar la CLI oficial 1.5.22,
+  validada por hash antes de ejecutarse. La persona confirma ser mayor de 18
+  años y envía cada mensaje desde el chat normal; Eureka no enruta memoria ni
+  tareas internas por Antigravity. El cliente crea un perfil temporal y una
+  sesión nueva por consulta, no pasa claves del entorno ni servidores MCP,
+  aplica permisos estrictos y deniega herramientas. El proceso de Windows se
+  asocia a un Job Object; al cancelar, no se repite la pregunta. Un error de
+  autenticación no activa otra cuenta ni pago por API. Si Antigravity actualiza
+  la CLI, Eureka la rechaza hasta validar la nueva versión.
 - **Laboratorio Hermes + Ollama**: [composición local](../scripts/hermes-local.compose.yaml)
   con imágenes oficiales fijadas por digest, sin puertos publicados, credenciales,
   carpetas del estudiante ni red externa. Usa una consulta finita por stdin,
@@ -80,7 +69,7 @@ contexto mínimo de nuevo.
 | [Antigravity CLI](https://antigravity.google/docs/cli/acp/) | `agy acp` si la versión lo ofrece | Google documenta la reutilización del login de la CLI. No instalar ni actualizarla silenciosamente. |
 | [Codex CLI](https://developers.openai.com/codex/app-server/) | `codex app-server`, adaptador propio | El proveedor ChatGPT que tiene Eureka llama al modelo vía Responses. No ejecuta la CLI ni retoma sus hilos. Mantener ambos modos independientes. |
 
-## En la copia de desarrollo de Windows
+## En Windows
 
 En **Ajustes → Conexión → Usar un agente instalado**, elegí la CLI. Volvé a
 Inicio, adjuntá los documentos que quieras compartir y enviá el mensaje desde
@@ -88,14 +77,14 @@ el chat normal. La selección también está en el selector de Inicio. No hay
 una segunda caja de texto. La elección es para chats nuevos: reabrir una
 conversación no la cambia de proveedor ni reintenta un envío ya iniciado.
 
-Los adaptadores de texto de esta versión son Antigravity 1.5.22 (piloto
-`EUREKA_AGY_LAB=1`, 18+) y Codex CLI nativo 0.173.0 para Windows x64. Se
-verifica el ejecutable antes de usarlo. Codex se invoca mediante `exec --json`
-en modo efímero, sin configuración de usuario, con login de ChatGPT a cargo de
-la CLI y sin claves heredadas. Antigravity usa ACP. Los dos reciben contexto
+El adaptador habilitado en esta versión es Antigravity 1.5.22 para Windows
+x64 (18+), por ACP. Se verifica el ejecutable antes de usarlo. Recibe contexto
 acotado de **este chat** y el texto ya leído de los documentos que se adjuntan
 explícitamente. Un PDF incompleto o demasiado grande no se envía a medias.
 Una ruta propuesta aquí es texto del agente, no una tarjeta nativa del tutor.
+Codex CLI tiene un adaptador experimental solo en compilaciones de desarrollo:
+se invoca mediante `exec --json` en modo efímero, sin configuración de usuario,
+con login de ChatGPT a cargo de la CLI y sin claves heredadas.
 
 Con Antigravity elegido, el botón de Inicio abre la lista de modelos que
 `agy acp` ofrece a Eureka en `session/new`. Elegir uno configura los chats

@@ -170,6 +170,7 @@ function AccessibilityTab() {
   );
   return (
     <div className="stack">
+      <p className="muted small">No hace falta ningún diagnóstico para usar estos ajustes.</p>
       <section className="card" aria-label="Leer y escuchar">
         <h2><Icon name="mic" />Leer y escuchar</h2>
         {check("read_aloud", "Leeme en voz alta", "Escuchá al profesor y seguí la palabra resaltada.")}

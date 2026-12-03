@@ -2,12 +2,12 @@ import { Icon } from "../Icon";
 
 const marks: Record<string, string> = {
   openai: "openai", chatgpt: "openai", anthropic: "anthropic", gemini: "gemini",
-  deepseek: "deepseek", openrouter: "openrouter", "opencode-go": "opencode", devin: "devin-cli",
+  deepseek: "deepseek", openrouter: "openrouter", "opencode-go": "opencode", devin: "devin",
 };
 
 const agentImages: Record<string, string> = {
   antigravity: "antigravity.svg", codex: "codex.png", claude: "claude-code.png",
-  hermes: "hermes.png", openclaw: "openclaw.svg",
+  devin: "devin-cli.svg", hermes: "hermes.png", openclaw: "openclaw.svg",
 };
 
 export function ProviderMark({ id, label = "" }: { id: string; label?: string }) {

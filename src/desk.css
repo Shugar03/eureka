@@ -67,8 +67,10 @@
 .connection-page { max-width: 720px; margin-inline: auto; width: 100%; }
 .connection-intro h2 { margin: 0; font-size: clamp(21px,3vw,29px); font-weight: 550; letter-spacing: -.035em; }
 .connection-intro p,.teacher-dialog header p { color: var(--muted); margin: 4px 0 10px; font-size: 14px; }
+.connect-account { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px; }
 .connect-account :is(h3,p),.teacher-current p { margin: 0; }
-.connect-account .row-end { margin: 0; justify-content: flex-start; }
+.connect-account > :is([role=status],[role=alert],.teacher-options) { grid-column: 1/-1; }
+.connect-account .row-end { margin: 0; flex-wrap: wrap; }
 .connect-account select { overflow: hidden; text-overflow: ellipsis; }
 .connect-identity { min-width: 0; gap: 12px; overflow-wrap: anywhere; }
 .connect-emblem { width: 42px; height: 42px; flex: none; display: grid; place-items: center; font-size: 22px; border-radius: 11px; background: var(--accent-soft); color: var(--text); }
@@ -100,6 +102,8 @@
 .teacher-dialog > .link { margin-top: 14px; }
 .teacher-switch { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 @media (max-width:720px) {
+  .connect-account { grid-template-columns: minmax(0,1fr); }
+  .connect-account .row-end { justify-content: flex-start; }
   .session .chat-head:has(.teacher-trigger) { flex-wrap: wrap; height: auto; }
   .settings > .chat-head { height: auto; flex-wrap: wrap; padding-block: 8px; }
   .settings > .chat-head .tabs { flex: 1 0 100%; flex-wrap: wrap; overflow: visible; border: 0; background: none; }

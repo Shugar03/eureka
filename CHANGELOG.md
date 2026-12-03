@@ -4,8 +4,33 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+### Nuevo
+- **Agentes instalados en el chat:** en Windows podés elegir Antigravity como proveedor de chats nuevos y cambiar su modelo sin salir de la conversación. Eureka usa la CLI oficial validada, con una sesión aislada y sin permisos de archivos ni terminal. Claude Code, Devin, Hermes y OpenClaw se identifican con su logo, pero quedan bloqueados hasta validar autorización e integración.
+- **Capturas y PDFs en el mensaje:** pegá una captura con Ctrl+V o arrastrá un PDF al chat sin perder el borrador. Si el documento todavía se está leyendo, Eureka avisa antes de enviarlo.
+
+### Mejorado
+- **Dictado más rápido:** el modelo de voz empieza a cargarse al abrir el micrófono. En el laboratorio, después del primer uso, un dictado de 15 s con Parakeet bajó a entre 1 y 2 s.
+- **PDFs escaneados mejor citados:** las referencias usan la página del pasaje, conservan filas de tablas y dividen mejor las secciones.
+- **ChatGPT con permiso propio:** la conexión usa el registro OAuth de Eureka y permite decidir si memoria e investigación pueden usar el plan en segundo plano.
+
+### Corregido
+- **Antigravity sin capacidad:** si Google responde 503, Eureka corta con un aviso claro en vez de esperar en silencio.
+- **Tarjeta de ChatGPT:** el título y los correos largos no se comprimen ni desbordan en ventanas angostas.
+- **Arrastre de archivos en Windows:** el aviso ya no mueve el campo justo al soltar.
+
+## [0.12.1] - 2026-12-01
+
+### Nuevo
+- **Elegí el modelo desde el chat:** podés cambiar de profesor desde el inicio o dentro de una clase sin perder el mensaje que estabas escribiendo.
+
+### Mejorado
+- **Conexiones más claras:** ChatGPT y los servicios con clave tienen recorridos separados. Ajustes y el chat comparten el catálogo de modelos.
+- **Ajustes con teclado y en pantallas chicas:** las flechas, Inicio y Fin recorren las secciones. En ventanas angostas las pestañas pasan a otra fila en vez de quedar fuera de vista.
+
 ### Corregido
 - **ChatGPT Plus/Pro en Windows:** Eureka conserva las autorizaciones largas al conectar o renovar la cuenta. Si la sesión guardada ya no sirve, podés volver a conectarla en Ajustes sin borrar tus clases.
+- **Disponibilidad del profesor:** si el plan ya no incluye tu modelo, Eureka te pide elegir otro. Un error de red no desconecta la cuenta.
+- **Carpetas compartidas:** si no se puede leer el registro, Eureka permite reintentar en vez de mostrar una lista vacía o sobrescribir los permisos.
 
 ## [0.12.0] - 2026-12-01
 
@@ -143,6 +168,7 @@ Primera versión pública.
 - Consola de código en diez lenguajes.
 - Actualizaciones automáticas firmadas.
 
+[0.12.1]: https://github.com/Shugar03/eureka/releases/tag/v0.12.1
 [0.12.0]: https://github.com/Shugar03/eureka/releases/tag/v0.12.0
 [0.11.0]: https://github.com/Shugar03/eureka/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Shugar03/eureka/releases/tag/v0.10.0
