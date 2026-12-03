@@ -8,7 +8,7 @@ Elegí según lo que vengas a hacer. Si algo de acá no coincide con lo que hace
 |---|---|
 | [README](../README.md) | Qué es, qué trae, cómo instalarlo y cómo elegir modelos |
 | [distribucion.md](distribucion.md) | Instalar, actualizaciones automáticas, el aviso de SmartScreen |
-| [claude-proxy-recipe.md](claude-proxy-recipe.md) | Usar Claude a través de un proxy local |
+| [terminos-agentes-locales.md](terminos-agentes-locales.md) | Qué conexiones permiten usar una cuenta propia y cuáles no |
 | [acompanamiento.md](acompanamiento.md) | El modo Acompañamiento: qué hace y sus límites |
 | [CHANGELOG](../CHANGELOG.md) | Qué cambió en cada versión |
 

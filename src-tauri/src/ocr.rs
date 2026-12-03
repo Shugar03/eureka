@@ -419,6 +419,8 @@ pub struct Line {
 /// What the UI gets for a page or a photo.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PageText {
+    #[serde(default)]
+    pub layout_version: u8,
     /// Paragraphs (blank line between them), in reading order.
     pub markdown: String,
     pub lines: Vec<Line>,
@@ -524,9 +526,59 @@ fn rows(sorted: Vec<Line>, lh: f32) -> Vec<Vec<Line>> {
 /// Lines to the page's text: reading order, noise dropped, paragraphs where the gap
 /// between rows is big or a row starts indented after a sentence ends, hyphenated
 /// words rejoined.
-pub fn page_text(mut lines: Vec<Line>) -> PageText {
-    lines.retain(|l| !is_speck(l));
-    let ordered = reading_order(&lines);
+fn heading(text: &str) -> Option<&'static str> {
+    if text.len() > 140 || text.ends_with(['.', ';', '?', '!']) { return None; }
+    let (prefix, title) = text.split_once(' ')?;
+    if prefix.strip_suffix('.').is_some_and(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
+        && title.chars().any(char::is_uppercase) && !title.chars().any(char::is_lowercase) {
+        return Some("#");
+    }
+    let (label, title) = text.split_once(':')?;
+    let (kind, number) = label.split_once(' ')?;
+    if matches!(kind.to_lowercase().as_str(), "unidad" | "capítulo" | "módulo")
+        && !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit()) && !title.trim().is_empty() {
+        Some("##")
+    } else { None }
+}
+
+/// Detect a grid by repeated aligned cells, not just an empty gutter (which
+/// is also common in two-column prose). A wrapped line stays inside its cell.
+fn table_at(rows: &[Vec<Line>], lh: f32) -> Option<(usize, Vec<String>)> {
+    let first = rows.first()?;
+    if !(3..=12).contains(&first.len()) || first.windows(2).any(|w| w[1].bbox[0] - w[0].bbox[2] < 0.7 * lh) { return None; }
+    let anchors: Vec<_> = first.iter().map(|l| l.bbox[0]).collect();
+    let mut cells: Vec<Vec<String>> = Vec::new();
+    let mut bottom = first[0].bbox[1];
+    let mut consumed = 0;
+    for row in rows {
+        if row[0].bbox[1] - bottom > 6.0 * lh { break; }
+        let mut assignments = Vec::new();
+        for line in row {
+            let col = anchors.iter().position(|x| (line.bbox[0] - x).abs() < lh * 0.65);
+            let Some(col) = col else { break };
+            if assignments.last().is_some_and(|&prev| col <= prev)
+                || anchors.get(col + 1).is_some_and(|x| line.bbox[2] > x + lh * 0.2) { break; }
+            assignments.push(col);
+        }
+        if assignments.len() != row.len() { break; }
+        if assignments.len() == anchors.len() {
+            cells.push(vec![String::new(); anchors.len()]);
+        } else if row[0].bbox[1] - bottom > lh * 0.8 {
+            break; // Ambiguous/incomplete new row: don't attach it to the prior one.
+        }
+        let current = cells.last_mut()?;
+        for (line, col) in row.iter().zip(assignments) {
+            if !current[col].is_empty() { current[col].push(' '); }
+            current[col].push_str(line.text.trim());
+        }
+        bottom = row.iter().map(|l| l.bbox[3]).fold(f32::MIN, f32::max);
+        consumed += 1;
+    }
+    (cells.len() >= 3).then(|| (consumed, cells.into_iter().map(|r| r.join(" · ")).collect()))
+}
+
+fn prose(lines: &[Line], paras: &mut Vec<String>) {
+    let ordered = reading_order(lines);
     let n = ordered.len();
     let kept: Vec<Vec<Line>> = ordered
         .into_iter()
@@ -535,11 +587,16 @@ pub fn page_text(mut lines: Vec<Line>) -> PageText {
         .map(|(_, row)| row)
         .collect();
     let lh = median(kept.iter().flatten().map(|l| l.bbox[3] - l.bbox[1]).collect()).max(1.0);
-    let mut paras: Vec<String> = Vec::new();
     let mut para = String::new();
     let mut prev: Option<[f32; 4]> = None;
     for row in &kept {
         let text = row.iter().map(|l| l.text.trim()).collect::<Vec<_>>().join(" ");
+        if let Some(level) = heading(&text) {
+            if !para.is_empty() { paras.push(std::mem::take(&mut para)); }
+            paras.push(format!("{level} {text}"));
+            prev = None;
+            continue;
+        }
         let b = [row[0].bbox[0], row.iter().map(|l| l.bbox[1]).fold(f32::MAX, f32::min), row.last().unwrap().bbox[2], row.iter().map(|l| l.bbox[3]).fold(f32::MIN, f32::max)];
         if let Some(p) = prev {
             let gap = b[1] - p[3];
@@ -564,12 +621,38 @@ pub fn page_text(mut lines: Vec<Line>) -> PageText {
     if !para.is_empty() {
         paras.push(para);
     }
-    let read: Vec<Line> = kept.into_iter().flatten().collect();
+}
+
+pub fn page_text(mut lines: Vec<Line>) -> PageText {
+    lines.retain(|l| !is_speck(l));
+    let lh = median(lines.iter().map(|l| l.bbox[3] - l.bbox[1]).collect()).max(1.0);
+    lines.sort_by(|a,b| a.bbox[1].total_cmp(&b.bbox[1]));
+    let physical = rows(lines, lh);
+    let mut paras = Vec::new();
+    let mut band = Vec::new();
+    let mut i = 0;
+    while i < physical.len() {
+        if let Some((n, table)) = table_at(&physical[i..], lh) {
+            prose(&band, &mut paras);
+            band.clear();
+            paras.extend(table);
+            i += n;
+        } else {
+            band.extend(physical[i].iter().cloned());
+            i += 1;
+        }
+    }
+    prose(&band, &mut paras);
+    let count = physical.len();
+    let read: Vec<_> = physical.into_iter().enumerate()
+        .filter(|(i, r)| !(r.len() == 1 && is_noise_row(&r[0].text, *i == 0 || *i + 1 == count)))
+        .flat_map(|(_, r)| r).collect();
     let (chars, weighted) = read.iter().fold((0usize, 0f32), |(n, s), l| {
         let k = alnum(&l.text).max(1);
         (n + k, s + l.confidence * k as f32)
     });
     PageText {
+        layout_version: 1,
         markdown: paras.join("\n\n"),
         confidence: if chars == 0 { 0.0 } else { weighted / chars as f32 },
         chars: read.iter().map(|l| alnum(&l.text)).sum(),
@@ -709,7 +792,12 @@ impl Cache {
     }
 
     pub fn get(&self, hash: &str) -> Result<std::collections::BTreeMap<u32, PageText>> {
-        Ok(std::fs::read_to_string(self.path(hash)?).ok().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default())
+        let mut cached: std::collections::BTreeMap<u32, PageText> = std::fs::read_to_string(self.path(hash)?).ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default();
+        for page in cached.values_mut().filter(|p| p.layout_version == 0 && !p.lines.is_empty()) {
+            *page = page_text(std::mem::take(&mut page.lines));
+        }
+        Ok(cached)
     }
 
     pub fn put(&self, hash: &str, page: u32, text: PageText) -> Result<()> {
@@ -834,6 +922,24 @@ mod tests {
         let one = vec![line("mundo", 0.99, 300.0, 12.0, 400.0, 30.0), line("Hola", 0.99, 50.0, 10.0, 280.0, 31.0), line("abajo", 0.99, 50.0, 40.0, 200.0, 60.0)];
         let rows: Vec<Vec<String>> = reading_order(&one).iter().map(|r| r.iter().map(|l| l.text.clone()).collect()).collect();
         assert_eq!(rows, [vec!["Hola", "mundo"], vec!["abajo"]]);
+    }
+
+    #[test]
+    fn scanned_grid_keeps_wrapped_cells_with_their_row_and_headings_are_separate() {
+        let mut lines = vec![line("2. CRONOGRAMA TENTATIVO", 0.99, 40., 0., 490., 20.)];
+        for (i, row) in [["Clases", "Unidad", "Contenido"], ["2 clases", "Unidad 1", "Discos"], ["1 clase", "Unidad 3", "Hardening"]].iter().enumerate() {
+            let y = 60. + i as f32 * 80.;
+            for (j, cell) in row.iter().enumerate() {
+                let x = 40. + 170. * j as f32;
+                lines.push(line(cell, 0.99, x, y, x + 100., y + 20.));
+            }
+        }
+        lines.push(line("y seguridad", 0.99, 380., 245., 490., 265.));
+        let text = page_text(lines).markdown;
+        assert!(text.starts_with("# 2. CRONOGRAMA TENTATIVO\n\n"));
+        assert!(text.contains("2 clases · Unidad 1 · Discos\n\n1 clase · Unidad 3 · Hardening y seguridad"));
+        assert_eq!(heading("Unidad 2: Trabajo y energía"), Some("##"));
+        assert_eq!(heading("3. Usar un procesador."), None);
     }
 
     #[test]

@@ -207,6 +207,10 @@ fn legacy_seen() -> Vec<String> {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub antigravity_model: Option<crate::external_agents::AgentModel>,
+    #[serde(default)]
+    pub chat_agent: Option<crate::external_agents::ChatAgent>,
     pub providers: Vec<Provider>,
     pub roles: Roles,
     #[serde(default)]
@@ -239,6 +243,8 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            chat_agent: None,
+            antigravity_model: None,
             providers: BUILTIN.iter().map(|(id, label, url)| Provider { id: id.to_string(), label: label.to_string(), base_url: url.to_string() }).collect(),
             seen_builtins: BUILTIN.iter().map(|(id, ..)| id.to_string()).collect(),
             roles: Roles::default(),
@@ -265,6 +271,8 @@ pub struct SearchView {
 
 #[derive(Debug, Serialize)]
 pub struct SettingsView {
+    pub antigravity_model: Option<crate::external_agents::AgentModel>,
+    pub chat_agent: Option<crate::external_agents::ChatAgent>,
     pub providers: Vec<ProviderView>,
     pub roles: Roles,
     pub search: SearchView,
@@ -333,6 +341,8 @@ impl SettingsStore {
         let s = self.load();
         let keys = self.keys();
         SettingsView {
+            antigravity_model: s.antigravity_model,
+            chat_agent: s.chat_agent,
             providers: s
                 .providers
                 .into_iter()
@@ -368,11 +378,50 @@ impl SettingsStore {
         // Drop keys of providers that no longer exist (the search key is not a provider).
         keys.retain(|id, _| id == SEARCH_KEY || providers.iter().any(|p| &p.id == id));
         // Accessibility has its own command: a models save keeps it.
-        let settings = Settings { providers, roles: input.roles, search, accessibility: current.accessibility, identity: current.identity, seen_builtins: BUILTIN.iter().map(|(id, ..)| id.to_string()).collect() };
+        let chat_agent = if input.roles.teacher.provider_id == current.roles.teacher.provider_id && input.roles.teacher.model == current.roles.teacher.model { current.chat_agent } else { None };
+        let settings = Settings { chat_agent, antigravity_model: current.antigravity_model, providers, roles: input.roles, search, accessibility: current.accessibility, identity: current.identity, seen_builtins: BUILTIN.iter().map(|(id, ..)| id.to_string()).collect() };
         std::fs::create_dir_all(&self.dir)?;
         std::fs::write(self.settings_path(), serde_json::to_string_pretty(&settings)?)?;
         std::fs::write(self.auth_path(), serde_json::to_string_pretty(&keys)?)?;
         Ok(())
+    }
+
+    /// Switch the teacher without touching credentials or auxiliary roles.
+    pub fn select_teacher(&self, mut teacher: ModelRef) -> Result<()> {
+        teacher.model = teacher.model.trim().to_string();
+        anyhow::ensure!(!teacher.model.is_empty(), "Elegí un modelo.");
+        let mut s = self.load();
+        if !s.providers.iter().any(|p| p.id == teacher.provider_id) {
+            let provider = self.provider_or_builtin(&teacher.provider_id).ok_or_else(|| anyhow::anyhow!("Ese servicio ya no está configurado."))?;
+            s.providers.push(provider);
+        }
+        if teacher.model == s.roles.teacher.model && teacher.provider_id == s.roles.teacher.provider_id && teacher.context_k.is_none() {
+            teacher.context_k = s.roles.teacher.context_k;
+        }
+        s.roles.teacher = teacher;
+        s.chat_agent = None;
+        self.save_choice(&s)
+    }
+
+    pub fn select_chat_agent(&self, agent: Option<crate::external_agents::ChatAgent>) -> Result<()> {
+        let mut s = self.load();
+        s.chat_agent = agent;
+        self.save_choice(&s)
+    }
+
+    fn save_choice(&self, s: &Settings) -> Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let tmp = self.dir.join("teacher-settings.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&s)?)?;
+        std::fs::rename(tmp, self.settings_path())?;
+        Ok(())
+    }
+
+    pub fn select_antigravity_model(&self, model: Option<crate::external_agents::AgentModel>) -> Result<()> {
+        let mut s = self.load();
+        anyhow::ensure!(s.chat_agent == Some(crate::external_agents::ChatAgent::Antigravity), "El proveedor cambió. Volvé a abrir el selector.");
+        s.antigravity_model = model;
+        self.save_choice(&s)
     }
 
     /// A provider by id, or the built-in one if the person had removed it.
@@ -384,6 +433,7 @@ impl SettingsStore {
     /// changes; the Voz and any role chosen in Avanzado stay as they were.
     pub fn save_quick(&self, provider: &Provider, key: &str, teacher: ModelRef) -> Result<()> {
         let mut s = self.load();
+        s.chat_agent = None;
         if !s.providers.iter().any(|p| p.id == provider.id) {
             s.providers.push(provider.clone());
         }

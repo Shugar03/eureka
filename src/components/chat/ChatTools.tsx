@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { errorText, folderApi, libraryApi, ocrApi, visionApi } from "../../api";
 import { textToMarkdown } from "../../lib/bookText";
 import { imageRgba, imageToDataUrl } from "../../lib/images";
@@ -9,16 +9,22 @@ import { isDocument, isOfficeDocument, isPhoto, LIBRARY_FILES, titleOf, type Att
 import { useDictation } from "../a11y/useDictation";
 import { Icon } from "../Icon";
 import { systemDictation } from "../../lib/platform";
+import { droppedUrl, publicPdf } from "../../lib/pdfDrop";
+
+type AttachmentPrompt = { label: string; text: string; action: string; answer: (yes: boolean) => void };
 
 /** AC-105: what the "+" of the chat holds until the message is sent. */
-export function useAttachments() {
+export function useAttachments(localImagesOnly = false) {
   const [items, setItems] = useState<Attachment[]>([]);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** AC-187: a long scanned PDF waits for an OK after its estimate. */
-  const [ask, setAsk] = useState<{ text: string; answer: (yes: boolean) => void } | null>(null);
+  const locked = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const [ask, setAsk] = useState<AttachmentPrompt | null>(null);
+  const confirm = (label: string, text: string, action: string) =>
+    new Promise<boolean>(resolve => setAsk({ label, text, action, answer: yes => { setAsk(null); resolve(yes); } }));
 
-  const addOne = async (file: File): Promise<Attachment> => {
+  const addOne = async (file: File, pasted: boolean): Promise<Attachment> => {
     if (isPhoto(file)) {
       setWorking(`Leyendo ${file.name}…`);
       // AC-188: printed text is read on this PC; the vision model only when the OCR
@@ -29,7 +35,13 @@ export function useAttachments() {
           const img = await imageRgba(file);
           return ocrApi.page(img.width, img.height, img.data);
         },
-        vision: async () => visionApi.read([await imageToDataUrl(file)], "notes"),
+        vision: async () => {
+          if (localImagesOnly) throw "No pude leer bien la imagen en esta PC. Pegá el texto que quieras compartir con el agente.";
+          if (pasted && !await confirm("Leer captura", "No pude leer bien la captura en esta PC. ¿Querés enviarla al modelo de visión?", "Enviar captura")) {
+            throw "No se adjuntó la captura.";
+          }
+          return visionApi.read([await imageToDataUrl(file)], "notes");
+        },
       });
       return { id: `${file.name}-${Date.now()}`, kind: "image", label: file.name, detail: via === "ocr" ? "texto leído en esta PC" : "texto leído de la imagen", text };
     }
@@ -38,16 +50,7 @@ export function useAttachments() {
     if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
       const added = await addPdf(file, titleOf(file.name), {
         onStatus: setWorking,
-        confirm: (_pages, text) =>
-          new Promise<boolean>((answer) =>
-            setAsk({
-              text,
-              answer: (yes) => {
-                setAsk(null);
-                answer(yes);
-              },
-            }),
-          ),
+        confirm: (_pages, text) => confirm("Leer las páginas escaneadas", `${text}. ¿Las leo con OCR en esta PC?`, "Leer con OCR"),
       });
       return { id: added.book.id, kind: "book", label: added.book.title, detail: added.ocr === "started" ? "en tu biblioteca · leyendo con OCR" : "en tu biblioteca" };
     }
@@ -60,21 +63,75 @@ export function useAttachments() {
     return { id: saved.id, kind: "book", label: saved.title, detail: "en tu biblioteca" };
   };
 
-  const add = async (files: FileList | File[] | null) => {
-    if (!files?.length) return;
-    setError(null);
-    for (const f of [...files].slice(0, 5)) {
+  const importFiles = async (files: File[], pasted = false) => {
+    for (const f of files.slice(0, 5)) {
       try {
-        const a = await addOne(f);
+        const a = await addOne(f, pasted);
         setItems((xs) => [...xs, a]);
       } catch (e) {
         setError(typeof e === "string" ? e : `No pude leer ${f.name}: ${errorText(e)}`);
       }
     }
-    setWorking(null);
   };
 
-  return { items, working, error, ask, add, remove: (id: string) => setItems((xs) => xs.filter((x) => x.id !== id)), clear: () => setItems([]) };
+  const add = async (files: FileList | File[] | null, pasted = false) => {
+    if (!files?.length || locked.current) return;
+    locked.current = true;
+    setError(null);
+    try { await importFiles([...files], pasted); }
+    finally { locked.current = false; setWorking(null); }
+  };
+
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    let photos = Array.from(e.clipboardData.files).filter(isPhoto);
+    if (!photos.length) {
+      photos = Array.from(e.clipboardData.items)
+        .filter(item => item.kind === "file")
+        .map(item => item.getAsFile())
+        .filter((f): f is File => !!f && isPhoto(f));
+    }
+    if (!photos.length) return; // Leave normal text pastes, including selection replacement, to the browser.
+    e.preventDefault();
+    if (locked.current) { setError("Esperá a que termine de leer el adjunto y volvé a pegar la captura."); return; }
+    void add(photos, true);
+  };
+
+  const onDrop = async (e: DragEvent, openComposer?: () => void) => {
+    setDragging(false);
+    const files = Array.from(e.dataTransfer.files);
+    const url = files.length ? null : droppedUrl(e.dataTransfer);
+    if (!files.length && !url) return;
+    e.preventDefault();
+    if (locked.current) return;
+    openComposer?.();
+    if (files.length) return add(files);
+    if (url) {
+      locked.current = true;
+      setError(null);
+      setWorking("Leyendo el PDF del enlace…");
+      try {
+        const file = await publicPdf(url);
+        await importFiles([file]);
+      } catch (e) {
+        setError(`${e instanceof TypeError ? "El navegador no pudo descargar ese enlace." : e instanceof Error && e.name === "TimeoutError" ? "El sitio tardó demasiado." : errorText(e)} Descargá el PDF y soltá el archivo acá, o usá el clip.`);
+      } finally { locked.current = false; setWorking(null); }
+    }
+  };
+
+  const dropZone = (openComposer?: () => void) => ({
+    "data-attachment-drop": dragging || undefined,
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.some(type => type === "Files" || type === "text/uri-list")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = locked.current ? "none" : "copy";
+      setDragging(!locked.current);
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragging(false);
+    },
+    onDrop: (e: DragEvent) => { void onDrop(e, openComposer); },
+  });
+  return { items, working, error, ask, add, onPaste, dropZone, remove: (id: string) => setItems((xs) => xs.filter((x) => x.id !== id)), clear: () => setItems([]) };
 }
 
 /**
@@ -137,7 +194,7 @@ export function AttachButton({ onFiles, disabled, label }: { onFiles: (f: FileLi
   );
 }
 
-export function AttachChips({ items, working, error, ask, onRemove }: { items: Attachment[]; working: string | null; error: string | null; ask?: { text: string; answer: (yes: boolean) => void } | null; onRemove: (id: string) => void }) {
+export function AttachChips({ items, working, error, ask, onRemove }: { items: Attachment[]; working: string | null; error: string | null; ask?: AttachmentPrompt | null; onRemove: (id: string) => void }) {
   return (
     <>
       <OcrProgress />
@@ -146,14 +203,14 @@ export function AttachChips({ items, working, error, ask, onRemove }: { items: A
   );
 }
 
-function Chips({ items, working, error, ask, onRemove }: { items: Attachment[]; working: string | null; error: string | null; ask?: { text: string; answer: (yes: boolean) => void } | null; onRemove: (id: string) => void }) {
+function Chips({ items, working, error, ask, onRemove }: { items: Attachment[]; working: string | null; error: string | null; ask?: AttachmentPrompt | null; onRemove: (id: string) => void }) {
   return (
     <div className="attach-chips">
       {ask && (
-        <span className="row ocr-ask" role="group" aria-label="Leer las páginas escaneadas">
-          <span className="small">{ask.text}. ¿Las leo con OCR en esta PC?</span>
+        <span className="row ocr-ask" role="group" aria-label={ask.label}>
+          <span className="small">{ask.text}</span>
           <button type="button" className="btn small primary" onClick={() => ask.answer(true)}>
-            Leer con OCR
+            {ask.action}
           </button>
           <button type="button" className="btn ghost small" onClick={() => ask.answer(false)}>
             Ahora no

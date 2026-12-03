@@ -88,12 +88,7 @@ pub struct Endpoint {
 
 /// What a subscription endpoint needs on every request, beyond the token.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Subscription {
-    /// ChatGPT: `ChatGPT-Account-Id`.
-    pub account_id: String,
-    /// The client name the token was issued to (`originator`).
-    pub originator: String,
-}
+pub struct Subscription;
 
 /// The conversation id for calls outside a session (practice, exams…): one per run.
 pub fn app_session() -> String {
@@ -358,7 +353,7 @@ fn mark_block(m: &mut Value) {
 /// A subscription account: the provider's own backend, Responses API shape.
 async fn stream_responses(
     ep: &Endpoint,
-    sub: &Subscription,
+    _sub: &Subscription,
     system: &str,
     messages: &[Msg],
     tools: &Value,
@@ -371,18 +366,22 @@ async fn stream_responses(
     let resp = client()?
         .post(url(&ep.base_url, "responses"))
         .bearer_auth(&ep.api_key)
-        .header("ChatGPT-Account-Id", &sub.account_id)
-        .header("originator", &sub.originator)
-        .header("session-id", &ep.session)
         .json(&body)
         .send()
         .await
         .context("no se pudo conectar con el proveedor")?;
 
-    let resp = check_status(resp).await?;
+    let resp = check_subscription_status(resp).await?;
     let mut parser = ResponsesParser::default();
     pump(resp, &mut parser, on_text, cancelled).await?;
     Ok(parser.finish())
+}
+
+async fn check_subscription_status(resp: reqwest::Response) -> Result<reqwest::Response> {
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(crate::oauth::Reconnect.into());
+    }
+    check_status(resp).await
 }
 
 async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response> {
@@ -456,7 +455,7 @@ pub fn responses_body(ep: &Endpoint, system: &str, messages: &[Msg], tools: &Val
             }
             role => input.push(json!({
                 "type": "message",
-                "role": role,
+                "role": if role == "system" { "developer" } else { role },
                 "content": [{ "type": "input_text", "text": m.content.clone().unwrap_or_default() }],
             })),
         }
@@ -473,7 +472,9 @@ pub fn responses_body(ep: &Endpoint, system: &str, messages: &[Msg], tools: &Val
     });
     // Same rule as chat-completions: no tools means no "tools" key at all.
     if let Some(list) = tools.as_array().filter(|a| !a.is_empty()) {
-        body["tools"] = json!(list.iter().map(responses_tool).collect::<Vec<_>>());
+        body["input"].as_array_mut().unwrap().insert(0, json!({
+            "type": "additional_tools", "role": "developer", "tools": list.iter().map(responses_tool).collect::<Vec<_>>()
+        }));
         if let Some(choice) = tool_choice {
             body["tool_choice"] = responses_tool_choice(choice);
         }
@@ -852,18 +853,14 @@ pub(crate) async fn check_provider_with_client(client: reqwest::Client, base_url
 /// an API-key provider returns, and it only lists a plan's models, so this is
 /// the only honest source — it changes with the subscription.
 pub async fn list_chatgpt_models(ep: &Endpoint) -> Result<Vec<ModelInfo>> {
-    let Some(sub) = &ep.subscription else { bail!("Esta cuenta no es una suscripción.") };
-    // `client_version` is required by the endpoint; any value it can parse works.
+    let Some(_) = &ep.subscription else { bail!("Esta cuenta no es una suscripción.") };
     let resp = client()?
-        .get(format!("{}?client_version=0.0.0", url(&ep.base_url, "models")))
+        .get(url(&ep.base_url, "models"))
         .bearer_auth(&ep.api_key)
-        .header("ChatGPT-Account-Id", &sub.account_id)
-        .header("originator", &sub.originator)
-        .header("session-id", &ep.session)
         .send()
         .await
         .context("no se pudo conectar con el proveedor")?;
-    let resp = check_status(resp).await?;
+    let resp = check_subscription_status(resp).await?;
     Ok(parse_subscription_models(&resp.json().await?))
 }
 
@@ -1121,7 +1118,7 @@ mod tests {
             model: "gpt-5.6-terra".into(),
             context_tokens: 100_000,
             session: "eureka-1".into(),
-            subscription: Some(Subscription { account_id: "acc".into(), originator: "eureka".into() }),
+            subscription: Some(Subscription),
             usage: Default::default(),
             quick: false,
         }
@@ -1226,15 +1223,15 @@ mod tests {
         assert_eq!(body["model"], "gpt-5.6-terra");
         assert_eq!(body["instructions"], "sos un tutor");
         assert_eq!(body["store"], false, "una cuenta de suscripción no guarda el turno");
-        assert_eq!(body["input"][0]["content"][0]["type"], "input_text");
-        assert_eq!(body["input"][0]["content"][0]["text"], "hola");
-        assert_eq!(body["input"][1]["content"][0]["type"], "output_text");
-        assert_eq!(body["input"][2]["type"], "function_call");
-        assert_eq!(body["input"][2]["call_id"], "call_a");
-        assert_eq!(body["input"][3]["type"], "function_call_output");
-        assert_eq!(body["input"][3]["output"], "ok");
-        assert_eq!(body["tools"][0]["name"], "record");
-        assert!(body["tools"][0].get("function").is_none(), "las tools van planas");
+        assert_eq!(body["input"][0]["type"], "additional_tools");
+        assert_eq!(body["input"][0]["tools"][0]["name"], "record");
+        assert_eq!(body["input"][1]["content"][0]["type"], "input_text");
+        assert_eq!(body["input"][1]["content"][0]["text"], "hola");
+        assert_eq!(body["input"][2]["content"][0]["type"], "output_text");
+        assert_eq!(body["input"][3]["type"], "function_call");
+        assert_eq!(body["input"][3]["call_id"], "call_a");
+        assert_eq!(body["input"][4]["type"], "function_call_output");
+        assert_eq!(body["input"][4]["output"], "ok");
         assert_eq!(body["tool_choice"], json!({ "type": "function", "name": "record" }));
     }
 

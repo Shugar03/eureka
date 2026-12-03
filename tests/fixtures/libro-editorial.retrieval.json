@@ -1,15 +1,15 @@
 {
-  "book_tokens": 14022,
+  "book_tokens": 13979,
   "hard": {
     "answer_in_passages": 0.75,
     "mrr": 0.6388888888888888,
     "page_right": 0.75,
-    "query_ms": 1.4787083333333335,
+    "query_ms": 3.0293500000000004,
     "questions": 12,
     "retry_hint": 0.5,
     "section_at_1": 0.5,
     "section_at_4": 0.8333333333333334,
-    "tokens_per_query": 1164.3333333333333
+    "tokens_per_query": 1164.6666666666667
   },
   "hard_reformulated": {
     "answer_in_passages": 0.9166666666666666,
@@ -17,10 +17,10 @@
     "reformulations_with_hint": 0.16666666666666666,
     "section_at_1": 0.9166666666666666,
     "section_at_4": 0.9166666666666666,
-    "tokens_per_query": 1802.25
+    "tokens_per_query": 1802.5833333333333
   },
-  "import_ms": 7.1232,
-  "index_ms": 33.7492,
+  "import_ms": 22.5397,
+  "index_ms": 63.6319,
   "negative": [
     {
       "all_weak": true,
@@ -39,22 +39,22 @@
     "answer_in_passages": 1.0,
     "mrr": 1.0,
     "page_right": 1.0,
-    "query_ms": 1.2233222222222224,
+    "query_ms": 4.018966666666667,
     "questions": 18,
     "retry_hint": 0.0,
     "section_at_1": 1.0,
     "section_at_4": 1.0,
-    "tokens_per_query": 954.6111111111111
+    "tokens_per_query": 954.8333333333334
   },
   "search": {
     "answer_in_passages": 1.0,
     "mrr": 1.0,
     "page_right": 1.0,
-    "query_ms": 1.7790944444444448,
+    "query_ms": 7.593661111111111,
     "questions": 18,
     "retry_hint": 0.0,
     "section_at_1": 1.0,
     "section_at_4": 1.0,
-    "tokens_per_query": 1152.6666666666667
+    "tokens_per_query": 1152.7777777777778
   }
 }

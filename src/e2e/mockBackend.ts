@@ -28,6 +28,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import type { Channel } from "@tauri-apps/api/core";
 import type {
   SharedFolder,
+  ChatAgent,
+  AgentModel,
   Accessibility,
   CareerProposal,
   CareerSubject,
@@ -351,7 +353,10 @@ function companionView() {
   return clone({ locked, has_pin: c.pin !== null, privacy_ack: c.ack, resources: c.resources, conversation: locked ? { turns: [], risk: false } : { turns: c.turns, risk: c.risk }, entries: locked ? [] : c.entries, insights: locked ? {} : c.insights });
 }
 
+const mockCliModels = [{id:"demo-high", name:"Modelo de prueba (High)"}, {id:"demo-low", name:"Modelo de prueba (Low)"}];
 const store = {
+  agentModel: null as AgentModel | null,
+  chatAgent: null as ChatAgent | null,
   sessions: new Map<string, Session>(params.has("progress") ? progressSessions().map((x) => [x.id, x]) : []),
   prompts: {} as Record<string, string>,
   ledger: [] as LedgerLine[],
@@ -405,6 +410,8 @@ const clone = <T>(v: T): T => structuredClone(v);
 
 function settingsView(): SettingsView {
   return {
+    chat_agent: store.chatAgent,
+    antigravity_model: store.agentModel,
     providers: store.settings.providers.map((p) => ({ ...p, has_key: store.keys.has(p.id) })),
     roles: clone(store.settings.roles),
     search: { base_url: store.searchUrl, has_key: store.keys.has("search") },
@@ -876,6 +883,37 @@ export function install() {
         return params.has("whatsNew") ? { version: "0.1.0", from: "0.0.9", notes: UPDATE_NOTES } : null;
       case "get_settings":
         return settingsView();
+      case "chatgpt_status":
+        return null;
+      case "chatgpt_registrations":
+        return [];
+      case "external_agent_status":
+        return { antigravity: false, hermes: false, pilot: false };
+      case "installed_chat_agents":
+        return params.has("cli") ? [{ id:"antigravity", label:"Antigravity", installed:true, selectable:true, reason:"" }] : [];
+      case "antigravity_models":
+        return {models:mockCliModels, current:"demo-high"};
+      case "choose_antigravity_model": {
+        const model = mockCliModels.find(m => m.id === args.model) ?? null;
+        if (args.model && !model) throw "Ese modelo no está disponible.";
+        if (args.session) {
+          const session = store.sessions.get(String(args.session));
+          if (session?.chat_agent !== "antigravity") throw "Este chat no usa Antigravity.";
+          session.antigravity_model = model;
+        } else {
+          if (store.chatAgent !== "antigravity") throw "El proveedor cambió.";
+          store.agentModel = model;
+        }
+        return model;
+      }
+      case "select_chat_agent":
+        if (args.agent && !(params.has("cli") && args.agent === "antigravity" && args.adult)) throw "Agente no disponible.";
+        store.chatAgent = args.agent as ChatAgent | null;
+        return null;
+      case "select_teacher":
+        store.chatAgent = null;
+        store.settings.roles.teacher = clone(args.teacher as SettingsInput["roles"]["teacher"]);
+        return null;
       case "save_settings": {
         const input = args.input as SettingsInput;
         for (const p of input.providers) {
@@ -946,11 +984,17 @@ export function install() {
         if (!goal) throw "Escribí qué querés entender.";
         return clone(newSession(goal));
       }
+      case "start_agent_chat":
       case "start_chat": {
         const message = String(args.message ?? "").trim();
         if (!message) throw "Escribí un mensaje para empezar.";
         const now = new Date().toISOString();
         const s: Session = { id: nid(), title: message.slice(0, 60), goal: "", phase: "chat", created_at: now, updated_at: now, findings: [], plan: [], pending_question: null, messages: [{ role: "user", content: message }] };
+        if (cmd === "start_agent_chat") {
+          if (!store.chatAgent || args.agent !== store.chatAgent) throw "El proveedor cambió.";
+          s.chat_agent = store.chatAgent;
+          s.antigravity_model = store.chatAgent === "antigravity" ? store.agentModel : null;
+        }
         store.sessions.set(s.id, s);
         touch("chat");
         return clone(s);
@@ -1151,6 +1195,23 @@ export function install() {
         return clone(store.learner);
       }
       case "send_message":
+        if (store.sessions.get(args.id as string)?.chat_agent) {
+          const s = store.sessions.get(args.id as string)!;
+          const input = args.input as LearnerInput | null;
+          if (input) s.messages.push({ role:"user", content:input.text });
+          else if (s.agent_turn_started) throw "No se repitió el envío.";
+          s.agent_turn_started = true;
+          const ch = args.onEvent as Channel<AgentEvent>;
+          ch.onmessage({ type:"session", session:clone(s) });
+          ch.onmessage({ type:"activity", label:"Esperando al agente…" });
+          await sleep(DELAY);
+          const text = "Respuesta de prueba del agente instalado.";
+          ch.onmessage({ type:"text", delta:text });
+          s.messages.push({role:"assistant", content:text});
+          ch.onmessage({type:"session", session:clone(s)});
+          ch.onmessage({type:"done"});
+          return null;
+        }
         if (args.input) touch("chat");
         return runTurn(args.id as string, args.input as LearnerInput | null, args.onEvent as Channel<AgentEvent>);
       case "stop_agent":
@@ -1599,6 +1660,8 @@ ${text}`);
           ],
         };
       }
+      case "prepare_local_dictation":
+        return;
       case "local_speech_status":
         return localSpeech();
       case "local_speech_download": {

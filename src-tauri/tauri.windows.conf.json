@@ -15,6 +15,7 @@
     "windows": [
       {
         "title": "Eureka",
+        "dragDropEnabled": false,
         "width": 1400,
         "height": 900,
         "decorations": false

@@ -78,19 +78,46 @@ import type {
   SettingsView,
   AccountView,
   ModelInfo,
+  ModelRef,
+  ChatAgent,
+  AgentModel,
+  AgentModelCatalog,
+  InstalledAgent,
 } from "./types";
 
+export const CONNECTION_CHANGED = "eureka:connection-changed";
+export const CREDENTIALS_CHANGED = "eureka:credentials-changed";
+function credentialsChanged<T>(result: T): T {
+  window.dispatchEvent(new Event(CREDENTIALS_CHANGED));
+  return changed(result);
+}
+function changed<T>(result: T): T {
+  window.dispatchEvent(new Event(CONNECTION_CHANGED));
+  return result;
+}
+
 export const api = {
+  externalAgentStatus: () => invoke<{antigravity: boolean; hermes: boolean; pilot: boolean}>("external_agent_status"),
+  probeAntigravity: () => invoke<string>("probe_antigravity"),
+  installedChatAgents: () => invoke<InstalledAgent[]>("installed_chat_agents"),
+  antigravityModels: () => invoke<AgentModelCatalog>("antigravity_models"),
+  chooseAntigravityModel: (model: string | null, session: string | null) =>
+    invoke<AgentModel | null>("choose_antigravity_model", {model, session}).then(result => session ? result : changed(result)),
+  selectChatAgent: (agent: ChatAgent | null, adult = false) => invoke<void>("select_chat_agent", { agent, adult }).then(changed),
+  startAgentChat: (message: string, agent: ChatAgent, books: string[]) => invoke<Session>("start_agent_chat", { message, agent, books }),
   getSettings: () => invoke<SettingsView>("get_settings"),
-  saveSettings: (input: SettingsInput) => invoke<SettingsView>("save_settings", { input }),
+  saveSettings: (input: SettingsInput) => invoke<SettingsView>("save_settings", { input }).then(credentialsChanged),
+  selectTeacher: (teacher: ModelRef) => invoke<void>("select_teacher", { teacher }).then(changed),
   listModels: (providerId: string) => invoke<string[]>("list_models", { providerId }),
   checkProvider: (providerId: string) => invoke<void>("check_provider", { providerId }),
   /** AC-158/159: one key → provider, model, context and a test call. */
-  quickSetup: (key: string, provider: string | null) => invoke<SetupOutcome>("quick_setup", { key, provider }),
+  quickSetup: (key: string, provider: string | null) => invoke<SetupOutcome>("quick_setup", { key, provider }).then(result => result.status === "done" ? credentialsChanged(result) : result),
   /** Cuenta con suscripción: el sign-in abre el navegador y vuelve solo. */
   chatgptStatus: () => invoke<AccountView | null>("chatgpt_status"),
-  chatgptConnect: () => invoke<AccountView>("chatgpt_connect"),
-  chatgptDisconnect: () => invoke<void>("chatgpt_disconnect"),
+  chatgptConnect: (registration?: string) => invoke<AccountView>("chatgpt_connect", { registration }).then(credentialsChanged),
+  chatgptRegistrations: () => invoke<{client_id: string; email?: string}[]>("chatgpt_registrations"),
+  chatgptBackground: (registration: string, enabled: boolean) => invoke<AccountView>("chatgpt_background", { registration, enabled }),
+  chatgptDisconnect: () => invoke<boolean | void>("chatgpt_disconnect").then(credentialsChanged),
   /** Los modelos que la cuenta puede usar: dependen del plan, no de Settings. */
   chatgptModels: () => invoke<ModelInfo[]>("chatgpt_models"),
 
@@ -106,11 +133,11 @@ export const api = {
   forgetSessionMemory: (id: string) => invoke<RememberedSession[]>("forget_session_memory", { id }),
 
   /** Runs one agent turn; resolves when the turn ends. */
-  sendMessage: (id: string, input: LearnerInput | null, onEvent: (e: AgentEvent) => void, ui: string | null = null) => {
+  sendMessage: (id: string, input: LearnerInput | null, onEvent: (e: AgentEvent) => void, ui: string | null = null, books?: string[]) => {
     const ch = new Channel<AgentEvent>();
     ch.onmessage = onEvent;
     // `ui`: what is on screen right now (pomodoro, theme…), so the agent can see it (AC-107).
-    return invoke<void>("send_message", { id, input, ui, onEvent: ch });
+    return invoke<void>("send_message", { id, input, ui, books, onEvent: ch });
   },
   stopAgent: (id: string) => invoke<void>("stop_agent", { id }),
   acknowledgeUi: (receipt: string, applied: boolean) => invoke<void>("acknowledge_ui", { receipt, applied }),
@@ -273,6 +300,7 @@ export const studentApi = {
 
 /** AC-106/AC-185: speech on this PC (Parakeet v3 or Whisper), downloaded on request (no internet or key afterwards). */
 export const localSpeechApi = {
+  prepareDictation: () => invoke<void>("prepare_local_dictation"),
   status: () => invoke<LocalSpeechModel[]>("local_speech_status"),
   download: (model: string, onProgress: (p: { done: number; total: number }) => void) => {
     const ch = new Channel<{ done: number; total: number }>();

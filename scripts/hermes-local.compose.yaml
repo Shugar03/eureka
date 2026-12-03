@@ -1,0 +1,56 @@
+# No port published, no credentials, and no connection to a non-internal
+# network. Provision an Ollama models volume separately before first use.
+name: eureka-hermes-local
+services:
+  ollama:
+    image: ollama/ollama@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
+    pull_policy: never
+    networks: [study]
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_MODELS: /models
+    volumes:
+      - models:/models:ro
+    tmpfs: [/tmp, /root/.ollama]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  hermes:
+    image: nousresearch/hermes-agent@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b
+    pull_policy: never
+    networks: [study]
+    user: "1000:1000"
+    entrypoint: [/opt/hermes/.venv/bin/hermes]
+    command: [chat, --provider, custom, --oneshot, --query-file, "-", --ignore-rules, --toolsets, todo]
+    stdin_open: true
+    working_dir: /tmp
+    environment:
+      HERMES_HOME: /opt/data
+      HOME: /tmp
+      PYTHONDONTWRITEBYTECODE: "1"
+    configs:
+      - source: hermes
+        target: /opt/data/config.yaml
+    tmpfs: [/tmp, "/opt/data:uid=1000,gid=1000,mode=0700"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 1g
+networks:
+  study:
+    internal: true
+volumes:
+  models:
+    external: true
+    name: eureka-ollama-models
+configs:
+  hermes:
+    content: |
+      model:
+        provider: custom
+        base_url: http://ollama:11434/v1
+        default: gemma4:31b
+      toolsets: [todo]
+      mcp_servers: {}

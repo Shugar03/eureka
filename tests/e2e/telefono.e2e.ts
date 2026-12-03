@@ -75,7 +75,7 @@ test("teléfono: el menú lleva a cada pantalla sin scroll horizontal", async ({
   await goTo(screen, "Ajustes");
   await expect(screen.getByRole("heading", "Ajustes")).toBeVisible();
   await expect(screen.getByRole("tab", "Conexión")).toHaveAttribute("aria-selected", "true");
-  await expect(screen.getByLabel("Servicio")).toBeVisible();
+  await expect(screen.getByRole("region", "ChatGPT Plus/Pro")).toBeVisible();
   await fitsWidth(b, "Ajustes › Conexión");
   for (const tab of ["Mi espacio", "Accesibilidad", "Avanzado"]) {
     await screen.getByRole("tab", tab).click();

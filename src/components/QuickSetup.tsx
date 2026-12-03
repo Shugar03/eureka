@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api, errorText } from "../api";
-import type { SetupDone, SettingsView } from "../types";
+import type { SetupDone } from "../types";
 import { onPhone, thisDevice } from "../lib/platform";
+import { ProviderMark } from "./settings/ProviderMark";
 
 const LABEL: Record<string, string> = { openrouter: "OpenRouter", openai: "OpenAI", anthropic: "Anthropic", gemini: "Google Gemini", deepseek: "DeepSeek", "opencode-go": "OpenCode Go" };
 
@@ -44,14 +45,9 @@ export function QuickSetup({ onDone }: { onDone?: (d: SetupDone) => void }) {
 
   // Another model of the same service, keeping everything else.
   const switchModel = async (m: string) => {
-    setModel(m);
     try {
-      const v: SettingsView = await api.getSettings();
-      await api.saveSettings({
-        providers: v.providers.map(({ id, label, base_url }) => ({ id, label, base_url, api_key: "", clear_key: false })),
-        roles: { ...v.roles, teacher: { provider_id: done!.provider_id, model: m } },
-        search: { base_url: v.search.base_url, api_key: "", clear_key: false },
-      });
+      await api.selectTeacher({ provider_id: done!.provider_id, model: m });
+      setModel(m);
       setDone((d) => d && { ...d, model: m, context_k: null });
     } catch (e) {
       setError(errorText(e));
@@ -93,7 +89,7 @@ export function QuickSetup({ onDone }: { onDone?: (d: SetupDone) => void }) {
   return (
     <section className="card quick-setup" aria-label="Conectar con una clave">
       <h2>Pegá tu clave y listo</h2>
-      <p className="muted small">Con la clave de tu servicio de IA (OpenCode Go, OpenRouter, OpenAI, Anthropic, Gemini o DeepSeek) Eureka elige el modelo y hace una prueba corta para ver que ande. La clave queda solo en {thisDevice()} y se usa solo con ese servicio.</p>
+      <p className="muted small">La clave queda en {thisDevice()}. Eureka la usa solo con tu servicio para elegir y probar un modelo.</p>
       <div className="row quick-setup-row">
         <input type="password" value={key} onChange={(e) => (setKey(e.target.value), setChoose(null))} placeholder="Tu clave de acceso" aria-label="Tu clave de acceso" autoComplete="off" />
         <button className="btn primary" onClick={() => connect(null)} disabled={busy || !key.trim()}>
@@ -107,7 +103,7 @@ export function QuickSetup({ onDone }: { onDone?: (d: SetupDone) => void }) {
             {choose.candidates.map((c) => (
               <label key={c} className="check">
                 <input type="radio" name="quick-provider" checked={picked === c} onChange={() => setPicked(c)} />
-                {LABEL[c] ?? c}
+                <ProviderMark id={c} />{LABEL[c] ?? c}
               </label>
             ))}
           </div>

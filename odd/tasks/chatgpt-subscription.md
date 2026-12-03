@@ -1,5 +1,9 @@
 # chatgpt-subscription
 
+**Histórico (0.12.1), no implementar como receta actual.** En desarrollo el
+registro propio de Eureka y el permiso de uso del plan reemplazan al cliente
+de Codex. Ver [condiciones y canales vigentes](../../docs/terminos-agentes-locales.md).
+
 ## Specs
 
 - S1: OAuth de ChatGPT (Codex) en Rust nativo, sin sidecar.

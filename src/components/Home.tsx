@@ -5,13 +5,15 @@ import { SessionList } from "./SessionList";
 import { TodayPlan } from "./TodayPlan";
 import { TodayDashboard } from "./dashboard/TodayDashboard";
 import { api, errorText } from "../api";
-import type { ActionScreen, SessionSummary } from "../types";
+import type { ActionScreen, ChatAgent, SessionSummary } from "../types";
+import { agentName } from "./settings/InstalledAgents";
 import { greeting } from "../lib/workspace";
 import { QuoteCard } from "./quotes/QuoteCard";
 import { Icon, type IconName } from "./Icon";
 import { AttachButton, AttachChips, FolderButton, MicButton, sharedFolderText, useAttachments } from "./chat/ChatTools";
 import { composeMessage } from "../lib/attachments";
 import { QuickSetup } from "./QuickSetup";
+import { TeacherPicker } from "./chat/TeacherPicker";
 import { NextClassCard } from "./routes/NextClassCard";
 
 interface Props {
@@ -45,20 +47,17 @@ const EXAMPLES = [
 
 export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings, onOpenExam, onOpenDeck, onOpenAgenda, name = "", onGo, onOpenScreen }: Props) {
   const [draft, setDraft] = useState("");
-  const attach = useAttachments();
+  const [chatAgent, setChatAgent] = useState<ChatAgent | null>(null);
+  const attach = useAttachments(!!chatAgent);
   const box = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [configured, setConfigured] = useState(true);
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
+  const [justConnected, setJustConnected] = useState(false);
   const now = new Date();
   const [dayOpen, showDay] = useState(false);
   const recent = sessions.filter(s => !s.archived).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
-
-  useEffect(() => {
-    api
-      .getSettings()
-      .then((s) => setConfigured(!!s.roles.teacher.model && s.providers.some((p) => p.id === s.roles.teacher.provider_id && p.has_key)))
-      .catch(() => {});
-  }, []);
 
   // The box grows with what is written, up to a limit.
   useEffect(() => {
@@ -69,22 +68,23 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
   }, [draft]);
 
   // AC-89: whatever is written starts a conversation; the agent decides what to do with it.
-  const canSend = (!!draft.trim() || attach.items.length > 0) && !attach.working;
+  const canSend = (!!draft.trim() || attach.items.length > 0) && !attach.working && !starting;
   const start = async (text = composeMessage(draft, attach.items)) => {
-    if (!text.trim() || attach.working) return;
+    if (!text.trim() || attach.working || startingRef.current) return;
+    startingRef.current = true; setStarting(true); setError(null);
     try {
-      const s = await api.startChat(text);
+      const s = chatAgent ? await api.startAgentChat(text, chatAgent, attach.items.filter(i => i.kind === "book").map(i => i.id)) : await api.startChat(text);
       setDraft("");
       attach.clear();
       onChanged();
       onOpen(s.id);
     } catch (e) {
       setError(errorText(e));
-    }
+    } finally { startingRef.current = false; setStarting(false); }
   };
 
   return (
-    <div className="home">
+    <div className="home" {...attach.dropZone()}>
       {desk && <div className="desk-folio"><span>Mesa de estudio</span><span>{now.toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" })}</span></div>}
       <div className="home-body">
       <section className="home-main">
@@ -95,13 +95,15 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
         </button>}
         <p className="hero-sub">{desk ? "Traé una duda o un ejercicio. Partimos de lo que ya sabés y lo vemos paso a paso." : "Contame qué querés aprender, preguntame lo que sea o pedime una mano para organizarte."}</p>
         {configured && <NextClassCard onOpenSession={onOpen} />}
+        <TeacherPicker disabled={starting} onReady={setConfigured} onAgent={setChatAgent} onSettings={onOpenSettings} />
+        {chatAgent && <p className="muted small">{agentName(chatAgent)} recibe lo que envíes en este chat, incluido el texto de los adjuntos.</p>}
 
         {/* AC-158: one key is enough to start; the manual way stays in Ajustes. */}
-        {!configured && (
+        {(!configured || justConnected) && (
           <div className="home-setup">
-            <QuickSetup />
+            <QuickSetup onDone={() => setJustConnected(true)} />
             <button className="link small" onClick={onOpenSettings}>
-              Prefiero configurarlo a mano en Ajustes
+              Conectar ChatGPT o abrir Ajustes
             </button>
           </div>
         )}
@@ -117,6 +119,7 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
             ref={box}
             rows={1}
             value={draft}
+            onPaste={attach.onPaste}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -129,7 +132,7 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
             autoFocus
           />
           <AttachButton label={desk ? "Adjuntar apunte" : undefined} onFiles={attach.add} disabled={!!attach.working} />
-          <FolderButton onShared={(label) => setDraft((d) => sharedFolderText(d, label))} />
+          {!chatAgent && <FolderButton onShared={(label) => setDraft((d) => sharedFolderText(d, label))} />}
           <MicButton onText={(t) => setDraft((d) => (d.trim() ? `${d.trim()} ${t}` : t))} />
           <button className="btn primary" type="submit" disabled={!canSend}>
             Enviar

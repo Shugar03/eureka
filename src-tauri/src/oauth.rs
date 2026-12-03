@@ -1,32 +1,70 @@
-//! ChatGPT (Codex) sign-in: PKCE, loopback callback and token exchange.
-//!
-//! This is the flow OpenAI's own Codex CLI uses, validated against a real
-//! Plus account. The client id is registered with one exact redirect, so the
-//! port is fixed at 1455 and the authorize request must match it byte for byte.
+//! Sign in with ChatGPT for a local open-source app, not Codex's OAuth client.
 //!
 //! Nothing here touches `settings.json` or `auth.json`: the caller persists the
 //! returned [`Account`] through [`crate::accounts::AccountsStore`].
 
-use crate::accounts::Account;
+use crate::accounts::{Account, PlanGrant};
 use anyhow::{anyhow, bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
+#[derive(Debug)]
+pub struct Reconnect;
+
+impl std::fmt::Display for Reconnect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ChatGPT no aceptó la sesión. En Ajustes → Conexión, elegí «Reconectar ChatGPT».")
+    }
+}
+
+impl std::error::Error for Reconnect {}
+
 pub const ISSUER: &str = "https://auth.openai.com";
-pub const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
-/// Where a ChatGPT subscription is actually served: not `api.openai.com`,
-/// and not `/chat/completions` (that answers 401 to a subscriber token).
-pub const API_BASE: &str = "https://chatgpt.com/backend-api/codex";
-/// The client id is registered with this exact redirect, port included.
-pub const CALLBACK_PORT: u16 = 1455;
-pub const REDIRECT_URI: &str = "http://localhost:1455/auth/callback";
+const REGISTER: &str = "dynamic_agent_client";
+pub const API_BASE: &str = "https://api.openai.com/v1";
 /// How we name ourselves to OpenAI. Never another client's name.
 pub const ORIGINATOR: &str = "eureka";
-pub const SCOPE: &str = "openid profile email offline_access";
+pub const SCOPE: &str = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+const PLAN: &str = "chatgpt.tokens.use.direct";
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Registration {
+    pub client_id: String,
+    pub subject: String,
+    pub email: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Registry {
+    pub host: String,
+    pub accounts: Vec<Registration>,
+}
+
+impl Registry {
+    pub fn load(dir: &Path) -> Result<Self> {
+        match std::fs::read(dir.join("chatgpt-install.json")) {
+            Ok(data) => Ok(serde_json::from_slice(&data)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let r = Self { host: uuid::Uuid::new_v4().urn().to_string(), accounts: vec![] };
+                r.save(dir)?;
+                Ok(r)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+    pub fn save(&self, dir: &Path) -> Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let tmp = dir.join("chatgpt-install.json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
+        Ok(std::fs::rename(tmp, dir.join("chatgpt-install.json"))?)
+    }
+}
 
 /// How long the browser window has to come back before we give up.
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
@@ -48,42 +86,70 @@ pub fn pkce() -> Pkce {
     Pkce { verifier, challenge }
 }
 
-/// The URL to hand to the browser. `originator` is how we identify ourselves
-/// in OpenAI's logs; it is `eureka`, never another client's name.
-pub fn authorize_url(pkce: &Pkce, state: &str, originator: &str) -> String {
-    let params = [
+/// Register only on first use. Returning grants retain the issued client ID.
+fn authorize_url(pkce: &Pkce, state: &str, nonce: &str, redirect: &str, host: &str, saved: Option<&Registration>) -> String {
+    let mut params = vec![
         ("response_type", "code"),
-        ("client_id", CLIENT_ID),
-        ("redirect_uri", REDIRECT_URI),
+        ("client_id", saved.map_or(REGISTER, |r| r.client_id.as_str())),
+        ("redirect_uri", redirect),
         ("scope", SCOPE),
         ("code_challenge", pkce.challenge.as_str()),
         ("code_challenge_method", "S256"),
-        ("id_token_add_organizations", "true"),
-        ("codex_cli_simplified_flow", "true"),
+        ("ext_agent_host_id", host),
+        ("resource", API_BASE),
+        ("nonce", nonce),
         ("state", state),
-        ("originator", originator),
     ];
-    format!("{ISSUER}/oauth/authorize?{}", form_body(&params))
+    if saved.is_none() { params.push(("agent_name_hint", "Eureka")); }
+    if let Some(email) = saved.and_then(|r| r.email.as_deref()) { params.push(("login_hint", email)); }
+    format!("{ISSUER}/api/accounts/authorize?{}", form_body(&params))
 }
 
 /// Waits for the callback in the browser, then exchanges the code.
 /// `open` is called with the URL so this module stays free of Tauri.
-pub async fn connect(originator: &str, open: impl FnOnce(&str) -> Result<()>) -> Result<Account> {
-    let listener = TcpListener::bind(("127.0.0.1", CALLBACK_PORT)).await.map_err(|_| {
-        anyhow!("El puerto {CALLBACK_PORT} está ocupado. Cerrá la otra app que lo esté usando (Codex, OpenCode) y reintentá.")
-    })?;
+pub async fn connect(host: &str, saved: Option<&Registration>, background: bool, open: impl FnOnce(&str) -> Result<()>) -> Result<Account> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let redirect = format!("http://127.0.0.1:{}/auth/callback", listener.local_addr()?.port());
     let pkce = pkce();
     let state = random_chars(32);
-    let url = authorize_url(&pkce, &state, originator);
+    let nonce = random_chars(43);
+    let url = authorize_url(&pkce, &state, &nonce, &redirect, host, saved);
     open(&url)?;
-    let code = wait_for_code(listener, &state).await?;
-    let tokens = exchange(&code, &pkce.verifier).await?;
-    tokens.into_account(originator)
+    let (code, returned) = wait_for_code(listener, &state).await?;
+    let id = issued_id(saved.map(|r| r.client_id.as_str()), returned.as_deref())?;
+    let tokens = exchange(&code, &pkce.verifier, id, &redirect).await?;
+    let jwt = tokens.id_token.as_deref().context("Falta la identidad de OpenAI.")?;
+    let keys: JwkSet = http()?.get(format!("{ISSUER}/.well-known/jwks.json")).send().await?.error_for_status()?.json().await?;
+    let claims = identity(jwt, &keys, id, &nonce)?;
+    anyhow::ensure!(saved.is_none_or(|r| r.subject == claims.sub), "La cuenta autorizada no es la que elegiste.");
+    tokens.into_account(id, claims, background)
 }
 
+fn issued_id<'a>(saved: Option<&'a str>, returned: Option<&'a str>) -> Result<&'a str> {
+    if let (Some(a), Some(b)) = (saved, returned) { anyhow::ensure!(a == b, "El registro de la cuenta cambió."); }
+    returned.or(saved).filter(|s| !s.is_empty() && *s != REGISTER && s.len() <= 256).context("OpenAI no devolvió un registro de Eureka.")
+}
+
+#[derive(Deserialize)]
+struct Claims { sub: String, nonce: String, email: Option<String> }
+
+fn identity(jwt: &str, keys: &JwkSet, id: &str, nonce: &str) -> Result<Claims> {
+    let h = decode_header(jwt)?;
+    anyhow::ensure!(h.alg == Algorithm::RS256, "Firma de identidad no admitida.");
+    let key = keys.find(h.kid.as_deref().context("Falta el identificador de firma.")?).context("Firma de OpenAI desconocida.")?;
+    let mut rules = Validation::new(Algorithm::RS256);
+    rules.leeway = 0;
+    rules.validate_nbf = true;
+    rules.set_issuer(&[ISSUER]);
+    rules.set_audience(&[id]);
+    rules.set_required_spec_claims(&["exp", "sub", "aud", "iss"]);
+    let c = decode::<Claims>(jwt, &DecodingKey::from_jwk(key)?, &rules)?.claims;
+    anyhow::ensure!(!c.sub.is_empty() && c.nonce == nonce, "La identidad no corresponde a esta autorización.");
+    Ok(c)
+}
 /// Accepts connections until one of them is the real callback (right path,
 /// right state). Anything else gets a 404 and the loop continues.
-async fn wait_for_code(listener: TcpListener, state: &str) -> Result<String> {
+async fn wait_for_code(listener: TcpListener, state: &str) -> Result<(String, Option<String>)> {
     let waiting = async {
         for _ in 0..MAX_CONNECTIONS {
             let (mut socket, _) = listener.accept().await.context("no se pudo aceptar la conexión del navegador")?;
@@ -105,12 +171,13 @@ async fn wait_for_code(listener: TcpListener, state: &str) -> Result<String> {
             let _ = socket.write_all(response.as_bytes()).await;
             let _ = socket.shutdown().await;
             let Some(q) = query else { continue };
+            if q.get("state").is_none_or(|s| s != state) { continue; }
             if q.contains_key("error") || q.contains_key("error_description") {
                 let message = q.get("error_description").or_else(|| q.get("error")).cloned().unwrap_or_default();
                 bail!("OpenAI canceló el inicio de sesión: {message}");
             }
             if let Some(code) = q.get("code").filter(|_| q.get("state").is_some_and(|s| s == state)) {
-                return Ok(code.clone());
+                return Ok((code.clone(), q.get("client_id").cloned()));
             }
         }
         bail!("El navegador no volvió a Eureka. Probá de nuevo.")
@@ -118,7 +185,7 @@ async fn wait_for_code(listener: TcpListener, state: &str) -> Result<String> {
     tokio::time::timeout(CALLBACK_TIMEOUT, waiting).await.map_err(|_| anyhow!("Pasaron cinco minutos sin respuesta del navegador. Probá de nuevo."))?
 }
 
-const PAGE_OK: &str = "<h2>Listo</h2><p>Ya podés volver a Eureka.</p>";
+const PAGE_OK: &str = "<h2>Volvé a Eureka</h2><p>La app está verificando la autorización.</p>";
 
 fn status_text(code: u16) -> &'static str {
     match code {
@@ -133,7 +200,7 @@ fn status_text(code: u16) -> &'static str {
 pub fn callback_query(request_line: &str) -> Option<HashMap<String, String>> {
     let target = request_line.split_whitespace().nth(1)?;
     let (path, query) = target.split_once('?')?;
-    if !path.ends_with("/auth/callback") {
+    if path != "/auth/callback" || !request_line.starts_with("GET ") {
         return None;
     }
     Some(
@@ -150,6 +217,7 @@ pub fn callback_query(request_line: &str) -> Option<HashMap<String, String>> {
 
 #[derive(Debug, Deserialize)]
 struct Tokens {
+    scope: Option<String>,
     access_token: String,
     /// A refresh answer may leave this out (RFC 6749 §6): the old one stays valid.
     #[serde(default)]
@@ -161,33 +229,40 @@ struct Tokens {
 }
 
 impl Tokens {
-    fn into_account(self, originator: &str) -> Result<Account> {
-        let id_token = self.id_token.ok_or_else(|| anyhow!("OpenAI no devolvió el token de identidad. Probá de nuevo."))?;
+    fn into_account(self, id: &str, claims: Claims, background: bool) -> Result<Account> {
+        let scopes = self.scope.unwrap_or_default();
+        require_plan(&scopes)?;
         let refresh = self.refresh_token.ok_or_else(|| anyhow!("OpenAI no devolvió el token de renovación. Probá de nuevo."))?;
-        let account_id = account_id(&id_token).ok_or_else(|| anyhow!("La cuenta de ChatGPT no informó su identificador. Probá con otra cuenta."))?;
         Ok(Account {
-            kind: "chatgpt".into(),
-            account_id,
-            email: claim(&id_token, "email"),
+            kind: "chatgpt-siwc".into(),
+            grant: Some(PlanGrant { subject: claims.sub, scopes, background }),
+            account_id: id.into(),
+            email: claims.email,
             access: self.access_token,
             refresh,
             expires: expires_at(self.expires_in),
-            originator: originator.to_string(),
+            originator: ORIGINATOR.to_string(),
             base_url: API_BASE.to_string(),
         })
     }
 }
 
 fn expires_at(expires_in: Option<i64>) -> i64 {
-    chrono::Utc::now().timestamp_millis() + expires_in.unwrap_or(3600).max(60) * 1000
+    chrono::Utc::now().timestamp_millis().saturating_add(expires_in.unwrap_or(3600).max(0).saturating_mul(1000))
 }
 
-async fn exchange(code: &str, verifier: &str) -> Result<Tokens> {
+fn require_plan(scopes: &str) -> Result<()> {
+    anyhow::ensure!(scopes.split_whitespace().any(|s| s == PLAN), "No autorizaste el uso del plan de ChatGPT. No se enviaron consultas.");
+    Ok(())
+}
+
+async fn exchange(code: &str, verifier: &str, id: &str, redirect: &str) -> Result<Tokens> {
     let params = [
         ("grant_type", "authorization_code"),
         ("code", code),
-        ("redirect_uri", REDIRECT_URI),
-        ("client_id", CLIENT_ID),
+        ("redirect_uri", redirect),
+        ("client_id", id),
+        ("resource", API_BASE),
         ("code_verifier", verifier),
     ];
     post_tokens(&params).await
@@ -196,22 +271,23 @@ async fn exchange(code: &str, verifier: &str) -> Result<Tokens> {
 /// A fresh access token. `account_id` and `email` survive even when the
 /// refresh answer omits the id token.
 pub async fn refresh(account: &Account) -> Result<Account> {
-    let params = [("grant_type", "refresh_token"), ("refresh_token", account.refresh.as_str()), ("client_id", CLIENT_ID)];
+    if account.grant.is_none() { return Err(Reconnect.into()); }
+    let params = [("grant_type", "refresh_token"), ("refresh_token", account.refresh.as_str()), ("client_id", account.account_id.as_str()), ("resource", API_BASE)];
     let tokens = post_tokens(&params).await?;
-    let account_id = tokens.id_token.as_deref().and_then(account_id).unwrap_or_else(|| account.account_id.clone());
-    let email = tokens.id_token.as_deref().and_then(|t| claim(t, "email")).or_else(|| account.email.clone());
     let mut next = account.clone();
+    if let Some(scopes) = tokens.scope {
+        require_plan(&scopes).map_err(|_| Reconnect)?;
+        next.grant.as_mut().unwrap().scopes = scopes;
+    }
     next.access = tokens.access_token;
     next.refresh = tokens.refresh_token.unwrap_or_else(|| account.refresh.clone());
     next.expires = expires_at(tokens.expires_in);
-    next.account_id = account_id;
-    next.email = email;
     Ok(next)
 }
 
 async fn post_tokens(params: &[(&str, &str)]) -> Result<Tokens> {
-    let resp = crate::llm::client()?
-        .post(format!("{ISSUER}/oauth/token"))
+    let resp = http()?
+        .post(format!("{ISSUER}/api/accounts/oauth/token"))
         .header("content-type", "application/x-www-form-urlencoded")
         .body(form_body(params))
         .send()
@@ -220,9 +296,40 @@ async fn post_tokens(params: &[(&str, &str)]) -> Result<Tokens> {
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
+        if params.contains(&("grant_type", "refresh_token")) && refresh_rejected(status, &body) {
+            return Err(Reconnect.into());
+        }
         bail!("OpenAI rechazó el inicio de sesión ({status}): {}", error_hint(&body));
     }
     resp.json().await.context("OpenAI devolvió una respuesta inesperada")
+}
+
+fn http() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(20)).build()?)
+}
+
+pub async fn revoke(a: &Account) -> bool {
+    if a.grant.is_none() { return false; }
+    let Ok(client) = http() else { return false };
+    for attempt in 0..2 {
+        let result = client.post(format!("{ISSUER}/api/accounts/oauth/revoke")).header("Content-Type", "application/x-www-form-urlencoded")
+            .body(form_body(&[("token", &a.refresh), ("token_type_hint", "refresh_token"), ("client_id", &a.account_id)])).send().await;
+        match result {
+            Ok(r) if r.status() == reqwest::StatusCode::OK => return true,
+            Ok(r) if !r.status().is_server_error() => return false,
+            _ if attempt == 0 => tokio::time::sleep(Duration::from_millis(500)).await,
+            _ => (),
+        }
+    }
+    false
+}
+
+fn refresh_rejected(status: reqwest::StatusCode, body: &str) -> bool {
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return true;
+    }
+    let json = serde_json::from_str::<serde_json::Value>(body).unwrap_or_default();
+    status == reqwest::StatusCode::BAD_REQUEST && json.get("error").and_then(|v| v.as_str()) == Some("invalid_grant")
 }
 
 /// Turns the OAuth error body into something a learner can act on.
@@ -233,27 +340,6 @@ pub fn error_hint(body: &str) -> String {
         "invalid_grant" => "el código venció o ya se usó. Probá de nuevo.".into(),
         other => other.to_string(),
     }
-}
-
-/// The ChatGPT account id, from whichever claim shape the token uses.
-pub fn account_id(id_token: &str) -> Option<String> {
-    let claims: serde_json::Value = serde_json::from_str(&jwt_payload(id_token)?).ok()?;
-    claims
-        .get("chatgpt_account_id")
-        .and_then(|x| x.as_str())
-        .or_else(|| claims.pointer("/https:~1~1api.openai.com~1auth/chatgpt_account_id").and_then(|x| x.as_str()))
-        .or_else(|| claims.pointer("/organizations/0/id").and_then(|x| x.as_str()))
-        .map(str::to_string)
-}
-
-fn claim(id_token: &str, key: &str) -> Option<String> {
-    let claims: serde_json::Value = serde_json::from_str(&jwt_payload(id_token)?).ok()?;
-    claims.get(key).and_then(|x| x.as_str()).map(str::to_string)
-}
-
-fn jwt_payload(token: &str) -> Option<String> {
-    let payload = token.split('.').nth(1)?;
-    String::from_utf8(b64url_decode(payload)?).ok()
 }
 
 fn escape(s: &str) -> String {
@@ -339,7 +425,8 @@ pub fn b64url(bytes: &[u8]) -> String {
     out
 }
 
-pub fn b64url_decode(s: &str) -> Option<Vec<u8>> {
+#[cfg(test)]
+fn b64url_decode(s: &str) -> Option<Vec<u8>> {
     let mut bits = 0u32;
     let mut have = 0u32;
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
@@ -367,29 +454,25 @@ pub fn b64url_decode(s: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    fn fake_jwt(claims: serde_json::Value) -> String {
-        format!("e30.{}.sig", b64url(claims.to_string().as_bytes()))
-    }
-
     #[test]
     fn authorize_url_carries_the_registered_flow_and_nothing_else() {
         let p = Pkce { verifier: "v".into(), challenge: "CHAL".into() };
-        let url = authorize_url(&p, "ST", "eureka");
+        let url = authorize_url(&p, "ST", "NONCE", "http://127.0.0.1:55555/auth/callback", "host", None);
         for expected in [
-            "client_id=app_EMoamEEZ73f0CkXaXp7hrann",
-            "redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback",
+            "client_id=dynamic_agent_client",
+            "redirect_uri=http%3A%2F%2F127.0.0.1%3A55555%2Fauth%2Fcallback",
             "code_challenge=CHAL",
             "code_challenge_method=S256",
             "state=ST",
-            "originator=eureka",
-            "id_token_add_organizations=true",
-            "codex_cli_simplified_flow=true",
+            "agent_name_hint=Eureka",
+            "ext_agent_host_id=host",
+            "nonce=NONCE",
+            "chatgpt.tokens.use.direct",
         ] {
             assert!(url.contains(expected), "falta {expected} en {url}");
         }
-        assert!(!url.contains("resource="), "el flujo de token sharing no aplica");
-        assert!(!url.contains("nonce="));
-        assert!(url.starts_with("https://auth.openai.com/oauth/authorize?"));
+        assert!(url.contains("resource=https%3A%2F%2Fapi.openai.com%2Fv1"));
+        assert!(url.starts_with("https://auth.openai.com/api/accounts/authorize?"));
     }
 
     #[test]
@@ -412,14 +495,11 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_account_id_from_all_three_claim_shapes() {
-        let flat = fake_jwt(serde_json::json!({ "chatgpt_account_id": "acc-1" }));
-        assert_eq!(account_id(&flat).as_deref(), Some("acc-1"));
-        let nested = fake_jwt(serde_json::json!({ "https://api.openai.com/auth": { "chatgpt_account_id": "acc-2" } }));
-        assert_eq!(account_id(&nested).as_deref(), Some("acc-2"));
-        let orgs = fake_jwt(serde_json::json!({ "organizations": [{ "id": "acc-3" }] }));
-        assert_eq!(account_id(&orgs).as_deref(), Some("acc-3"));
-        assert_eq!(account_id("not-a-jwt"), None);
+    fn returning_registration_cannot_be_swapped_or_dynamic() {
+        assert!(issued_id(Some("a"), Some("b")).is_err());
+        assert!(issued_id(None, None).is_err());
+        assert!(issued_id(None, Some(REGISTER)).is_err());
+        assert_eq!(issued_id(Some("a"), None).unwrap(), "a");
     }
 
     #[test]
@@ -432,10 +512,22 @@ mod tests {
     }
 
     #[test]
-    fn the_exchange_body_never_sends_resource() {
-        let body = form_body(&[("grant_type", "authorization_code"), ("code", "a b"), ("client_id", CLIENT_ID)]);
-        assert_eq!(body, "grant_type=authorization_code&code=a%20b&client_id=app_EMoamEEZ73f0CkXaXp7hrann");
-        assert!(!body.contains("resource"));
+    fn identity_alone_is_not_a_plan_grant() {
+        assert!(require_plan("openid email profile").is_err());
+        assert!(require_plan("chatgpt.tokens.use.directly").is_err());
+        assert!(require_plan(SCOPE).is_ok());
+    }
+
+    #[test]
+    fn signed_identity_is_bound_to_nonce_and_registration() {
+        // Public fixture from a disposable RSA key, not an OpenAI credential.
+        let n = "szISXDlwa0I98ebxBAgq5LW2mG3QfWZVZN7ic_MFBSo7PRWPMIqsdRke33apL4o5xqaG-MFdt43taE_RYu4kDZKRzoMy9RwYsl47t6rbdJx6OjB6GGMcswhHz-T-zYedwmwpX4dGYs2feEqLPaXs1hUcn_--uaMZeL9M1GixR0WXstYjyCEry8w66cBD1txpgROvLE4wcdBtcaePG5q12dsK68sEPJTmjMf_R_6jlWW33A0W2Ev33X8-9J1_b08doP2hhaVfgt5gXtA7YbB9aGPIsQ8kBFhzzgCOVrxMeX27bsatmm3eNOBXX3e892RXhNcjmj8qCuiA6bbO61zVXQ";
+        let keys = serde_json::from_value(serde_json::json!({"keys":[{"kty":"RSA","kid":"test","n":n,"e":"AQAB"}]})).unwrap();
+        let jwt = "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.eyJzdWIiOiJzdHVkZW50Iiwibm9uY2UiOiJleHBlY3RlZCIsImF1ZCI6ImV1cmVrYS10ZXN0IiwiaXNzIjoiaHR0cHM6Ly9hdXRoLm9wZW5haS5jb20iLCJleHAiOjQxMDI0NDQ4MDB9.XS5OlcVusonWhGEPg8Yf4oRQuwIWHmm69I4HVVAn2jspLxAO7h_VpW_CFmP4irZjn5zF5fv29jGBah59UT2XIHXmxUq5Z9Gb4Dv3dOlTKTpx2ZHyWszukyX3pyBWSk11HgX2ZS5EG98BLV08slO5OmLuvEXWNddefBsj44xfoEv9OdFLmTGNVs6SeFars7z2a0vVVekCGK6_4rWXfH7p2Er-NsB16fKq5I3IO2lZa1dajRf9yVWfykeGtFSNoY6fBsIKccSFmfK3LRIBKUVjgJMkczTfbndb6I_ijtkGZPDmf3J8LW5pKaWo8sGwZsmCKzwAWVFLpYIWFtxEt0CE5g";
+        assert_eq!(identity(jwt,&keys,"eureka-test","expected").unwrap().sub,"student");
+        assert!(identity(jwt,&keys,"other","expected").is_err());
+        assert!(identity(jwt,&keys,"eureka-test","replayed").is_err());
+        assert!(identity(&jwt.replace("XS5Ol","AS5Ol"),&keys,"eureka-test","expected").is_err());
     }
 
     #[test]
@@ -444,6 +536,16 @@ mod tests {
         assert!(t.refresh_token.is_none());
         let full: Tokens = serde_json::from_str(r#"{"access_token":"a","refresh_token":"r"}"#).unwrap();
         assert_eq!(full.refresh_token.as_deref(), Some("r"));
+    }
+
+    #[test]
+    fn only_rejected_refresh_credentials_require_sign_in() {
+        use reqwest::StatusCode as S;
+        assert!(refresh_rejected(S::UNAUTHORIZED, ""));
+        assert!(refresh_rejected(S::BAD_REQUEST, r#"{"error":"invalid_grant"}"#));
+        assert!(!refresh_rejected(S::TOO_MANY_REQUESTS, ""));
+        assert!(!refresh_rejected(S::BAD_REQUEST, r#"{"error":"invalid_request"}"#));
+        assert!(!refresh_rejected(S::BAD_GATEWAY, "invalid_grant"));
     }
 
     #[test]

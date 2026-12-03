@@ -11,6 +11,15 @@ applyTheme(loadTheme());
 // AC-207: room for Eureka's own title bar on Windows (and its buttons in Spanish).
 watchTitlebar();
 
+// With native file interception disabled, WebView2 would otherwise navigate
+// away from the app on a file or link dropped outside a composer.
+for (const event of ["dragover", "drop"] as const) {
+  window.addEventListener(event, e => {
+    if (e.target instanceof HTMLInputElement && e.target.type === "file") return;
+    if (e.dataTransfer?.types.some(t => t === "Files" || t === "text/uri-list")) e.preventDefault();
+  });
+}
+
 function render(demo = false) {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>

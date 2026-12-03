@@ -3,9 +3,44 @@ import { goTo } from "./helpers.ts";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
+test("el modelo se cambia en el chat sin perder el borrador", async ({ app, screen }) => {
+  await app.open("/");
+  await screen.getByLabel("Mensaje").fill("quiero entender derivadas");
+  await screen.getByRole("button", /^Elegir modelo del profesor:/).click();
+  const picker = screen.getByRole("dialog", "Modelo del profesor");
+  await picker.getByRole("button", "demo/rapido").click();
+  await expect(screen.getByLabel("Mensaje")).toHaveValue("quiero entender derivadas");
+  await screen.getByRole("button", "Enviar").click();
+  const chip = screen.getByRole("button", "Elegir modelo del profesor: demo/rapido");
+  await expect(chip).toBeEnabled({ timeout: 15_000 });
+  await chip.click();
+  await picker.getByRole("button", "demo/vision").click();
+  await expect(screen.getByRole("button", "Elegir modelo del profesor: demo/vision")).toBeVisible();
+});
+
+test("Antigravity cambia de modelo desde Inicio y dentro del chat sin perder el borrador", async ({ app, screen }) => {
+  await app.open("/?cli");
+  await screen.getByLabel("Mensaje").fill("Un borrador");
+  await screen.getByRole("button", /^Elegir modelo del profesor:/).click();
+  await screen.getByText("Agentes instalados", {exact:true}).click();
+  await screen.getByLabel("Tengo 18 años o más.").click();
+  await screen.getByRole("button", "Usar Antigravity en el chat").click();
+  await screen.getByRole("button", "Elegir modelo del profesor: Antigravity").click();
+  await screen.getByRole("button", "Modelo de prueba (Low)").click();
+  await expect(screen.getByRole("button", "Elegir modelo del profesor: Modelo de prueba (Low)")).toBeVisible();
+  await expect(screen.getByLabel("Mensaje")).toHaveValue("Un borrador");
+  await screen.getByRole("button", "Enviar").click();
+  const trigger = screen.getByRole("button", "Cambiar modelo de Antigravity: Modelo de prueba (Low)");
+  await expect(trigger).toBeEnabled({timeout:15_000});
+  await trigger.click();
+  await screen.getByRole("button", "Modelo de prueba (High)", {exact:true}).click();
+  await expect(screen.getByRole("button", "Cambiar modelo de Antigravity: Modelo de prueba (High)")).toBeVisible();
+});
+
 test("AC-218 una clave inválida no figura conectada y una válida la reemplaza", async ({ app, screen }) => {
   await app.open("/?unconfigured");
-  await screen.getByRole("button", "Prefiero configurarlo a mano en Ajustes").click();
+  await screen.getByRole("button", "Conectar ChatGPT o abrir Ajustes").click();
+  await screen.getByText("Configurar el servicio a mano").click();
   await screen.getByLabel("Servicio").selectOption("OpenRouter");
   await screen.getByLabel("Clave de acceso").fill("sk-demo-invalid");
   await screen.getByLabel("Modelo").fill("demo/profesor");
@@ -16,6 +51,7 @@ test("AC-218 una clave inválida no figura conectada y una válida la reemplaza"
   const state = screen.getByTestId("connection-state");
   await expect(state).toHaveText("La clave de OpenRouter no es válida. Pegala de nuevo.");
   await expect(state).not.toContainText("Conectado");
+  await screen.getByRole("button", "Revisar clave").click();
   await screen.getByLabel("Clave de acceso").fill("sk-demo-valid");
   await screen.getByRole("button", "Guardar").click();
   await expect(state).toHaveText("Conectado: OpenRouter · demo/profesor");
@@ -25,13 +61,13 @@ test("AC-10 sin configuración el inicio pide la clave y deja ir a Ajustes", asy
   await app.open("/?unconfigured");
 
   await expect(screen.getByRole("region", "Conectar con una clave")).toBeVisible({ timeout: 30_000 });
-  await screen.getByRole("button", "Prefiero configurarlo a mano en Ajustes").click();
+  await screen.getByRole("button", "Conectar ChatGPT o abrir Ajustes").click();
   await expect(screen.getByRole("heading", "Ajustes")).toBeVisible();
 });
 
 test("AC-09 guardar una API key nunca la vuelve a mostrar", async ({ app, screen }) => {
   await app.open("/?unconfigured");
-  await screen.getByRole("button", "Prefiero configurarlo a mano en Ajustes").click();
+  await screen.getByRole("button", "Conectar ChatGPT o abrir Ajustes").click();
   await screen.getByRole("tab", "Avanzado").click();
   await screen.getByRole("button", /^Proveedores/).click();
 
@@ -49,7 +85,8 @@ test("AC-09 guardar una API key nunca la vuelve a mostrar", async ({ app, screen
 
 test("AC-09 elegir servicio, clave y modelo en un solo lugar", async ({ app, screen }) => {
   await app.open("/?unconfigured");
-  await screen.getByRole("button", "Prefiero configurarlo a mano en Ajustes").click();
+  await screen.getByRole("button", "Conectar ChatGPT o abrir Ajustes").click();
+  await screen.getByText("Configurar el servicio a mano").click();
   await expect(screen.getByRole("tab", "Conexión")).toHaveAttribute("aria-selected", "true");
   await screen.getByLabel("Servicio").selectOption("OpenRouter");
   await screen.getByLabel("Clave de acceso").fill("sk-or-test-123");
@@ -68,6 +105,7 @@ test("AC-09 elegir servicio, clave y modelo en un solo lugar", async ({ app, scr
 test("AC-12 editar y restaurar un prompt", async ({ app, screen }) => {
   await app.open("/");
   await screen.getByRole("button", "Ajustes").click();
+  await screen.getByRole("tab", "Avanzado").click();
   await screen.getByRole("checkbox", /Modo avanzado/).check();
   await screen.getByRole("tab", "Prompts").click();
   await screen.getByRole("button", "Fase Enseñar").click();

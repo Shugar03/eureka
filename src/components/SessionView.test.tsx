@@ -108,6 +108,33 @@ describe("SessionView", () => {
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Detener" })).not.toBeInTheDocument());
   });
 
+  it("stops a CLI chat through the normal composer and does not resend its interrupted turn on reopen", async () => {
+    session = base({phase: "chat", chat_agent: "antigravity"});
+    let interrupt!: () => void;
+    const stop = vi.fn();
+    mockIPC(async (cmd, raw) => {
+      if (cmd === "get_session") return structuredClone(session);
+      if (cmd === "send_message") {
+        const a = raw as {input: {text:string}};
+        sent.push(a.input);
+        session.messages.push({role:"user", content:a.input.text});
+        session.agent_turn_started = true;
+        return new Promise<void>((_, reject) => { interrupt = () => reject("Consulta detenida."); });
+      }
+      if (cmd === "stop_agent") { stop(); interrupt(); }
+      return null;
+    });
+    const first = renderView();
+    await userEvent.type(await screen.findByRole("textbox", {name:"Mensaje"}), "Pregunta{Enter}");
+    await userEvent.click(await screen.findByRole("button", {name:"Detener"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Consulta detenida");
+    expect(stop).toHaveBeenCalledTimes(1);
+    first.unmount();
+    renderView();
+    await screen.findByText("Pregunta");
+    expect(sent).toEqual([{text:"Pregunta"}]);
+  });
+
   it("says what the agent is doing, and drops the label when text arrives", async () => {
     let release!: () => void;
     turn = (ch) =>

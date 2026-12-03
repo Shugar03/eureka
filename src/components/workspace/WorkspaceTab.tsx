@@ -3,7 +3,7 @@ import type { Theme } from "../../lib/theme";
 import { EMPTY_IDENTITY, useWorkspace } from "./WorkspaceContext";
 import { AboutFields, NameFields, TreatmentFields } from "./IdentityFields";
 import { QuotesSection } from "../quotes/QuotesSection";
-import { thisDevice } from "../../lib/platform";
+import { Icon } from "../Icon";
 
 const THEMES: { id: Theme; label: string }[] = [
   { id: "light", label: "Claro" },
@@ -16,14 +16,14 @@ export function WorkspaceTab() {
   const { ws, theme, setTheme, saved, identity, setIdentity } = useWorkspace();
   return (
     <div className="stack">
-      <p className="muted small">Este es tu lugar. Elegí cómo se ve y cómo te saluda: es solo tuyo y queda guardado en {thisDevice()}.</p>
-
       <section className="card" aria-label="Sobre vos">
-        <h2>Sobre vos</h2>
-        <p className="muted small">Todo es opcional. Se usa para saludarte y para que el asistente te hable como pediste: tu nombre, cómo preferís que te hablemos y qué estudiás se comparten con el modelo de IA que elijas.</p>
+        <h2><Icon name="cap" />Sobre vos</h2>
+        <p className="muted small">Es opcional. Lo que completes se comparte con tu profesor de IA.</p>
         <NameFields identity={identity ?? EMPTY_IDENTITY} onChange={setIdentity} />
+        <details className="profile-extra"><summary>Mis estudios y cómo quiero que me hablen</summary>
         <AboutFields identity={identity ?? EMPTY_IDENTITY} onChange={setIdentity} />
         <TreatmentFields identity={identity ?? EMPTY_IDENTITY} onChange={setIdentity} />
+        </details>
         <div>
           <button className="btn small" onClick={() => setIdentity({ onboarded: false })}>
             Volver a ver la bienvenida
@@ -32,13 +32,12 @@ export function WorkspaceTab() {
       </section>
 
       <section className="card" aria-label="Color de acento">
-        <h2>Color de acento</h2>
+        <h2><Icon name="pencil" />Color de acento</h2>
         <AccentPicker />
-        <p className="muted small">Ajustamos el tono para que el texto siempre se lea bien.</p>
       </section>
 
       <section className="card" aria-label="Tema">
-        <h2>Luz</h2>
+        <h2><Icon name="sun" />Luz</h2>
         <div className="tabs" role="radiogroup" aria-label="Tema de la app">
           {THEMES.map((t) => (
             <button key={t.id} role="radio" aria-label={`Tema ${t.label.toLowerCase()}`} aria-checked={theme === t.id} className={theme === t.id ? "is-active" : ""} onClick={() => setTheme(t.id)}>

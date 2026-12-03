@@ -88,6 +88,9 @@ export interface PlanNode {
 }
 
 export interface Session {
+  antigravity_model?: AgentModel | null;
+  chat_agent?: ChatAgent | null;
+  agent_turn_started?: boolean;
   id: string;
   title: string;
   goal: string;
@@ -152,6 +155,8 @@ export interface ProviderView extends Provider {
 
 /** A connected subscription account (ChatGPT Plus/Pro). Never carries tokens. */
 export interface AccountView {
+  reconnect?: boolean;
+  background?: boolean;
   provider_id: string;
   account_id: string;
   email: string | null;
@@ -464,7 +469,14 @@ export interface Accessibility {
   reduce_motion: boolean;
 }
 
+export type ChatAgent = "antigravity" | "codex";
+export interface AgentModel { id: string; name: string }
+export interface AgentModelCatalog { models: AgentModel[]; current: string | null }
+export interface InstalledAgent { id: string; label: string; installed: boolean; selectable: boolean; reason: string }
+
 export interface SettingsView {
+  antigravity_model?: AgentModel | null;
+  chat_agent?: ChatAgent | null;
   providers: ProviderView[];
   roles: Roles;
   search: SearchView;
@@ -596,6 +608,7 @@ export interface OcrInfo {
 }
 
 export interface OcrStatus {
+  layout_version?: number;
   hash: string;
   read: number;
   pending: number[];

@@ -28,7 +28,7 @@ export function sections(markdown: string): BookSection[] {
 }
 
 export function summary(b: Book): BookSummary {
-  const ocr = b.ocr ? { hash: b.ocr.hash, read: b.ocr.pages.length, pending: b.ocr.pending, review: b.ocr.review.length } : null;
+  const ocr = b.ocr ? { hash: b.ocr.hash, layout_version: 1, read: b.ocr.pages.length, pending: b.ocr.pending, review: b.ocr.review.length } : null;
   return { id: b.id, title: b.title, file_name: b.file_name, created_at: b.created_at, pages: b.pages, sections: b.sections.length, scanned: b.scanned.length, chars: b.sections.reduce((n, s) => n + s.markdown.length, 0), ocr };
 }
 

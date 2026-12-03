@@ -239,6 +239,7 @@ export function buildTranscript(s: Session): Item[] {
  *  a turn that ended on, say, `set_phase` with no closing text is over, and
  *  reopening it must not start another one. */
 export function needsAgent(s: Session): boolean {
+  if (s.chat_agent && s.agent_turn_started) return false;
   if (s.pending_question) return false;
   const last = s.messages[s.messages.length - 1];
   if (!last) return false;

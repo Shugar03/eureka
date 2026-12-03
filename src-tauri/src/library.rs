@@ -10,6 +10,7 @@ use crate::graph::normalize;
 use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,6 +19,14 @@ use std::sync::{Arc, Mutex};
 pub const MAX_MARKDOWN_CHARS: usize = 8_000_000;
 /// Chunk target size: big enough to answer, small enough to send few tokens.
 pub const CHUNK_CHARS: usize = 1000;
+
+pub fn passage_key(section: &str, text: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(section.as_bytes());
+    digest.update([0]);
+    digest.update(text.as_bytes());
+    digest.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Section {
@@ -49,6 +58,8 @@ pub struct Book {
 /// AC-187: what OCR read of a book, and what's still to read.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct OcrInfo {
+    #[serde(default)]
+    pub layout_version: u8,
     /// sha256 of the PDF: adding the same file again continues this book.
     pub hash: String,
     pub pages: Vec<u32>,
@@ -75,6 +86,7 @@ pub struct OcrPage {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct OcrStatus {
+    pub layout_version: u8,
     pub hash: String,
     pub read: usize,
     pub pending: Vec<u32>,
@@ -105,7 +117,7 @@ impl Book {
             sections: self.sections.len(),
             scanned: self.scanned.len(),
             chars: self.sections.iter().map(|s| s.markdown.len()).sum(),
-            ocr: self.ocr.as_ref().map(|o| OcrStatus { hash: o.hash.clone(), read: o.pages.len(), pending: o.pending.clone(), review: o.review.len() }),
+            ocr: self.ocr.as_ref().map(|o| OcrStatus { layout_version: o.layout_version, hash: o.hash.clone(), read: o.pages.len(), pending: o.pending.clone(), review: o.review.len() }),
         }
     }
 
@@ -260,6 +272,9 @@ pub fn chunks(book: &Book) -> Vec<Chunk> {
         let mut start_page = page;
         for para in s.markdown.split("\n\n") {
             if let Some(p) = page_marker(para) {
+                if page != Some(p) && !text.is_empty() {
+                    out.push(Chunk { book: book.id.clone(), section: s.id, page: start_page, text: std::mem::take(&mut text) });
+                }
                 page = Some(p);
                 if text.is_empty() {
                     start_page = page;
@@ -417,6 +432,15 @@ pub struct Hit {
 }
 
 impl Index {
+    /// Verify the evidence before expanding it. Section ordinals can change
+    /// when more OCR pages arrive; a positional reference alone is not stable.
+    pub fn read_passage(&self, book_id: &str, page: Option<u32>, key: &str) -> Option<(&str, &str)> {
+        let book = self.books.iter().find(|b| b.id == book_id)?;
+        let chunk = book.chunks.iter().filter(|c| c.page == page)
+            .find(|c| passage_key(&book.paths[c.section], &c.text) == key)?;
+        Some((&book.paths[chunk.section], &chunk.text))
+    }
+
     pub fn build(books: &[Book]) -> Self {
         let mut index = Self::default();
         for b in books {
@@ -582,7 +606,7 @@ impl LibraryStore {
         };
         let markdown = match ocr {
             Some((hash, read, pending)) => {
-                book.ocr = Some(OcrInfo { hash, ..Default::default() });
+                book.ocr = Some(OcrInfo { hash, layout_version: 1, ..Default::default() });
                 book.apply_ocr(&read, pending);
                 merge_pages(markdown, &read)
             }
@@ -613,6 +637,22 @@ impl LibraryStore {
         let markdown = merge_pages(&current, read);
         if markdown.len() > MAX_MARKDOWN_CHARS {
             bail!("El documento es demasiado grande (más de 8 millones de caracteres).");
+        }
+        let old = book.ocr.as_mut().unwrap();
+        if old.layout_version == 0 && pending.is_empty() {
+            // An upgrade must include every previously processed page. Never
+            // replace legible material with a failed/blank second recognition.
+            if !old.pages.iter().chain(&old.pending).all(|p| read.iter().any(|r| r.page == *p)) {
+                bail!("Para actualizar la lectura, volvé a adjuntar el PDF original.");
+            }
+            for r in read.iter().filter(|r| r.markdown.trim().is_empty()) {
+                let marker = format!("<!-- p:{} -->", r.page);
+                if current.split("\n\n").skip_while(|s| s.trim() != marker).skip(1)
+                    .take_while(|s| page_marker(s).is_none()).any(|s| !s.trim().is_empty()) {
+                    bail!("No pude releer la página {}. Conservé la lectura anterior.", r.page);
+                }
+            }
+            old.layout_version = 1;
         }
         book.apply_ocr(read, pending);
         book.sections = sections(&markdown);
@@ -715,7 +755,8 @@ mod tests {
         assert_eq!(book.path(1), "Capítulo 1: Derivadas › 1.1 La recta tangente");
         let c = chunks(&book);
         assert_eq!(c[1].page, Some(2));
-        assert!(c[1].text.contains("Sigue la explicación"), "small paragraphs share a chunk");
+        assert!(!c[1].text.contains("Sigue la explicación"));
+        assert!(c[2].page == Some(3) && c[2].text.contains("Sigue la explicación"), "even a short continuation cites its own page");
     }
 
     #[test]
@@ -751,6 +792,70 @@ mod tests {
 
     fn ocr_page(page: u32, text: &str, review: &[&str]) -> OcrPage {
         OcrPage { page, markdown: text.into(), review: review.iter().map(|s| s.to_string()).collect() }
+    }
+
+    #[test]
+    fn upgrading_an_old_scan_keeps_its_id_and_rejects_incomplete_replacements() {
+        let (st, dir) = store();
+        let mut b = st.import("Manual", "m.pdf", "", 2, vec![1, 2], Some(("ab".repeat(32),
+            vec![ocr_page(1, "Texto anterior.", &[]), ocr_page(2, "Datos legibles.", &[])], vec![]))).unwrap();
+        b.ocr.as_mut().unwrap().layout_version = 0;
+        let path = st.json(&b.id).unwrap();
+        let original = serde_json::to_string(&b).unwrap();
+        std::fs::write(&path, &original).unwrap();
+        let first = ocr_page(1, "# Objetivos\n\nEstudiar con ejemplos.", &[]);
+        assert!(st.add_ocr_pages(&b.id, std::slice::from_ref(&first), vec![]).is_err());
+        assert!(st.add_ocr_pages(&b.id, &[first.clone(), ocr_page(2, "", &[])], vec![]).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        st.add_ocr_pages(&b.id, &[first, ocr_page(2, "# Calendario\n\nPráctica de laboratorio.", &[])], vec![]).unwrap();
+        assert_eq!(st.list().len(), 1);
+        assert_eq!(st.load(&b.id).unwrap().ocr.unwrap().layout_version, 1);
+        assert_eq!(st.search("laboratorio", 1)[0].section, "Calendario");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Offline lab: replay real OCR boxes against an isolated copy of a legacy
+    /// book. Inputs are explicit; never look up the learner's profile.
+    #[test]
+    #[ignore]
+    fn replay_scan_layout() {
+        let (st, dir) = store();
+        let source = PathBuf::from(std::env::var("LAYOUT_BOOK_JSON").unwrap());
+        let book: Book = serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+        std::fs::create_dir_all(&st.dir).unwrap();
+        std::fs::copy(&source, st.json(&book.id).unwrap()).unwrap();
+        std::fs::copy(source.with_extension("md"), st.dir.join(format!("{}.md", book.id))).unwrap();
+        let boxes: std::collections::BTreeMap<u32, crate::ocr::PageText> =
+            serde_json::from_slice(&std::fs::read(std::env::var("LAYOUT_BOXES").unwrap()).unwrap()).unwrap();
+        let read: Vec<_> = boxes.into_iter().map(|(page, p)| {
+            let t = crate::ocr::page_text(p.lines);
+            OcrPage { page, markdown: t.markdown, review: t.review }
+        }).collect();
+        let checks: Vec<(String, u32, String)> = serde_json::from_str(&std::env::var("LAYOUT_CHECKS").unwrap()).unwrap();
+        let updated = st.add_ocr_pages(&book.id, &read, vec![]).unwrap();
+        assert_eq!(st.list().len(), 1);
+        println!("{} páginas, {} secciones", updated.pages, updated.sections.len());
+        for (query, page, excerpt) in checks {
+            let h = &st.search(&query, 1)[0];
+            println!("{query}: {} · p. {:?}", h.section, h.page);
+            assert_eq!(h.page, Some(page));
+            assert!(h.text.contains(&excerpt), "no apareció «{excerpt}»: {}", h.text);
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn short_pages_do_not_borrow_the_previous_pages_citation() {
+        let (st, _dir) = store();
+        let b = st.import("Guía", "g.pdf", "<!-- p:4 -->\n\nEvaluación continua.\n\n<!-- p:5 -->\n\nRegularidad: 40% de los prácticos.\n\n<!-- p:6 -->\n\nCronograma tentativo.", 6, vec![], None).unwrap();
+        for (query, page) in [("regularidad 40%", 5), ("cronograma tentativo", 6)] {
+            let h = &st.search(query, 1)[0];
+            assert_eq!(h.page, Some(page));
+            let key = passage_key(&h.section, &h.text);
+            let index = st.index();
+            assert_eq!(index.read_passage(&b.id, h.page, &key).unwrap().1, h.text);
+            assert!(index.read_passage(&b.id, Some(4), &key).is_none());
+        }
     }
 
     #[test]

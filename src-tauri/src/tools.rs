@@ -137,7 +137,7 @@ pub fn definitions() -> Value {
             "required": ["query"]
           })),
         f("library_read",
-          "Lee la sección completa de la que salió un fragmento de library_search (para explicar con el texto del libro). No termina el turno.",
+          "Lee el pasaje de la referencia devuelta por library_search (para explicar con el texto del libro). No termina el turno.",
           json!({
             "type": "object",
             "properties": {

@@ -11,6 +11,11 @@ import { QuestionCard } from "./QuestionCard";
 import { ReadAloud } from "./a11y/ReadAloud";
 import { AttachButton, AttachChips, FolderButton, MicButton, sharedFolderText, useAttachments } from "./chat/ChatTools";
 import { Icon } from "./Icon";
+import { TeacherPicker } from "./chat/TeacherPicker";
+import { SessionAgentModelPicker } from "./chat/AntigravityModels";
+import { agentName } from "./settings/InstalledAgents";
+import { ProviderMark } from "./settings/ProviderMark";
+import { invalidateCatalogs } from "../lib/teacherModel";
 import { composeMessage } from "../lib/attachments";
 import { PlanTree } from "./PlanTree";
 import { PhaseBar } from "./PhaseBar";
@@ -84,7 +89,7 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
   const [streaming, setStreaming] = useState("");
   const [busy, setBusy] = useState(false);
   const [activity, setActivity] = useState("");
-  const attach = useAttachments();
+  const attach = useAttachments(!!session?.chat_agent);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const kickedFor = useRef<string | null>(null);
@@ -97,7 +102,7 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
   hands.current = { onUiCommand, uiSnapshot };
 
   const run = useCallback(
-    async (input: LearnerInput | null) => {
+    async (input: LearnerInput | null, books?: string[]) => {
       setBusy(true);
       setError(null);
       setStreaming("");
@@ -122,9 +127,14 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
         else if (e.type === "error") setError(e.message);
       };
       try {
-        await api.sendMessage(id, input, onEvent, hands.current.uiSnapshot());
+        await api.sendMessage(id, input, onEvent, hands.current.uiSnapshot(), books);
+        return true;
       } catch (e) {
+        // A failed turn may be the first sign that the provider revoked access.
+        // Let Settings reverify instead of trusting the last successful lookup.
+        invalidateCatalogs();
         setError((prev) => prev ?? errorText(e));
+        return false;
       } finally {
         setStreaming("");
         setActivity("");
@@ -274,9 +284,15 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
   }
 
   const canSend = (!!draft.trim() || attach.items.length > 0) && !attach.working;
-  const sendDraft = () => {
+  const sendDraft = async () => {
     if (!canSend || busy) return;
     const text = composeMessage(draft, attach.items);
+    if (session.chat_agent) {
+      if (await run({ text }, attach.items.filter(i => i.kind === "book").map(i => i.id))) {
+        setDraft(""); attach.clear();
+      }
+      return;
+    }
     setDraft("");
     attach.clear();
     // With a question waiting, writing here is a free message, not the form's answer (AC-121).
@@ -296,7 +312,7 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
 
   return (
     <div data-work-busy={busy || extracting} className={`session ${chatOnly ? "session-chat" : ""} ${pane ? "has-pane" : ""} ${desk && !pane && !context ? "desk-reading" : ""} ${desk && context ? "desk-context-open" : ""}`} style={pane ? ({ "--pane-w": `${paneWidth}px` } as React.CSSProperties) : undefined}>
-      <div className="chat">
+      <div className="chat" {...(!busy ? attach.dropZone(() => { if (desk && session.pending_question) setConsult(true); }) : {})}>
         <header className="chat-head">
           <button className="crumb" onClick={onBack} aria-label="Volver a Sesiones">
             Sesiones
@@ -308,6 +324,8 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
             {session.title}
           </h1>
           <span className={`pill phase-${session.phase}`}>{PHASES.find((p) => p.id === session.phase)?.label ?? "Charla"}</span>
+          {session.chat_agent === "antigravity" ? <SessionAgentModelPicker key={session.id} session={session.id} selected={session.antigravity_model ?? null} disabled={busy || extracting}
+            onSelected={m => setSession(s => s?.id === session.id ? {...s, antigravity_model:m} : s)} /> : session.chat_agent ? <span className="pill agent-identity"><ProviderMark id={session.chat_agent} />{agentName(session.chat_agent)}</span> : active && <TeacherPicker disabled={busy || extracting} onSettings={onOpenSettings} />}
           {desk && !chatOnly && <button className="btn ghost small" aria-expanded={!!context} onClick={e => {
             if (context) closePanel();
             else { trigger.current = e.currentTarget; setPane(null); setContext("plan"); }
@@ -522,6 +540,7 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
             <div className="composer-row">
               <textarea
                 value={draft}
+                onPaste={attach.onPaste}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -534,13 +553,13 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
                 aria-label="Mensaje"
               />
               <AttachButton onFiles={attach.add} disabled={!!attach.working} />
-              <FolderButton onShared={(label) => setDraft((d) => sharedFolderText(d, label))} />
+              {!session.chat_agent && <FolderButton onShared={(label) => setDraft((d) => sharedFolderText(d, label))} />}
               <MicButton onText={(t) => setDraft((d) => (d.trim() ? `${d.trim()} ${t}` : t))} />
               <button className="btn primary" onClick={sendDraft} disabled={!canSend}>
                 Enviar
               </button>
             </div>
-            <p className="composer-note">Eureka es una IA y puede cometer errores. Verificá lo importante con tu material o con tu docente.</p>
+            <p className="composer-note">{session.chat_agent ? `${agentName(session.chat_agent)} recibe este chat y el texto de los adjuntos que envíes.` : "Eureka es una IA y puede cometer errores. Verificá lo importante con tu material o con tu docente."}</p>
             </>
           )}
         </footer>

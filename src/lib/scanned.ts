@@ -3,7 +3,7 @@
 // reading starts by itself; more, `confirm` asks with an estimate first. The book
 // exists after the first pages and keeps growing in the background (ocrJobs).
 import { libraryApi, ocrApi } from "../api";
-import type { BookSummary } from "../types";
+import type { BookSummary, OcrPageInput } from "../types";
 import { pdfBook } from "./bookText";
 import { pdfRenderer } from "./images";
 import { estimateText, fileHash, needsConfirm, ocrJobs } from "./ocr";
@@ -25,8 +25,9 @@ export async function addPdf(file: File, title: string, opts: { onStatus?: (text
   const hash = await fileHash(data.slice(0));
   // The same file again: it continues its book (and its cache), it doesn't duplicate it.
   const existing = (await libraryApi.list()).find((b) => b.ocr?.hash === hash);
-  if (existing && (!existing.ocr!.pending.length || ocrJobs.isRunning(hash))) return { book: existing, unread: 0, ocr: ocrJobs.isRunning(hash) ? "started" : "none" };
-  const todo = existing ? existing.ocr!.pending : doc.scanned;
+  const upgrade = !!existing && !existing.ocr!.layout_version;
+  if (existing && ((!upgrade && !existing.ocr!.pending.length) || ocrJobs.isRunning(hash))) return { book: existing, unread: 0, ocr: ocrJobs.isRunning(hash) ? "started" : "none" };
+  const todo = existing && !upgrade ? existing.ocr!.pending : doc.scanned;
   const cached = await ocrApi.cached(hash);
   const left = todo.filter((p) => !cached[p]).length;
   if (needsConfirm(left) && !(await opts.confirm(left, estimateText(left)))) {
@@ -35,7 +36,15 @@ export async function addPdf(file: File, title: string, opts: { onStatus?: (text
 
   opts.onStatus?.(`Leyendo ${file.name} con OCR…`);
   const pdf = await pdfRenderer(data);
-  const { ready } = ocrJobs.start(
+  // Replacing a legacy layout is all-or-nothing. Cancel/error leaves the old
+  // book usable; the OCR page cache lets a retry skip recognition.
+  const replacement: OcrPageInput[] = [];
+  if (ocrJobs.isRunning(hash)) {
+    await pdf.close();
+    if (existing) return { book: existing, unread: 0, ocr: "started" };
+    throw new Error("Este PDF ya se está leyendo.");
+  }
+  const { ready, done } = ocrJobs.start(
     hash,
     title,
     todo,
@@ -45,20 +54,30 @@ export async function addPdf(file: File, title: string, opts: { onStatus?: (text
       cached: async () => cached,
       put: (page, text) => ocrApi.put(hash, page, text),
       create: async (pages, pending) => (await libraryApi.import(title, file.name, doc.markdown, doc.pages, doc.scanned, { hash, pages, pending })).id,
-      append: (id, pages, pending) => libraryApi.addOcrPages(id, pages, pending),
+      append: async (id, pages, pending) => {
+        if (!upgrade) return libraryApi.addOcrPages(id, pages, pending);
+        replacement.push(...pages);
+        if (!pending.length) return libraryApi.addOcrPages(id, replacement, []);
+      },
       finish: async (r) => {
-        await pdf.close();
         // Everything is in the book now; a canceled reading keeps its cache to resume.
         if (!r.canceled) await ocrApi.clear(hash);
       },
     },
     existing?.id ?? null,
   );
+  // Release the renderer on failed recognition too, not just on success.
+  void done.finally(() => pdf.close()).catch((e) => console.warn("No pude cerrar el lector PDF:", e));
+  if (upgrade) {
+    const result = await done;
+    if (!result) throw ocrJobs.get(hash)?.error ?? "No pude actualizar la lectura del PDF.";
+    if (result.canceled) throw new Error("Se canceló la nueva lectura. Conservaste la anterior.");
+  }
   const id = await ready;
   const book = id ? (await libraryApi.list()).find((b) => b.id === id) : undefined;
   if (!book) {
     const job = ocrJobs.get(hash);
     throw job?.error ?? "No encontré texto en las páginas escaneadas.";
   }
-  return { book, unread: 0, ocr: "started" };
+  return { book, unread: 0, ocr: upgrade ? "none" : "started" };
 }

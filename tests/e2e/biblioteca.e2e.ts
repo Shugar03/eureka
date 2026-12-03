@@ -3,6 +3,7 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
 import type { Browser } from "@e2e-dev/web";
+import { readFileSync } from "node:fs";
 
 const nav = (screen: Screen) => screen.getByRole("navigation", "Navegación");
 const toc = (screen: Screen) => screen.getByRole("navigation", "Índice");
@@ -114,4 +115,29 @@ test("AC-191 el «+» del chat también deja una presentación en la biblioteca"
   await browser.locator('[data-testid="attach-input"]').setInputFiles("tests/fixtures/clase-volcanes.pptx");
   await expect(screen.getByText("en tu biblioteca")).toBeVisible({ timeout: 20_000 });
   await expect(screen.getByText("clase volcanes")).toBeVisible();
+});
+
+test("soltar un PDF conserva el borrador; una pestaña privada no se adjunta como archivo", async ({ app, screen, browser }) => {
+  await app.open("/");
+  const draft = screen.getByLabel("Mensaje");
+  await draft.fill("Explicame este apunte");
+  const pdf = readFileSync("tests/fixtures/apuntes-fisica.pdf").toString("base64");
+  await browser.evaluate((encoded: string) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], "apuntes-fisica.pdf", { type: "application/pdf" }));
+    return document.querySelector(".goal-form")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, pdf);
+  await expect(screen.getByRole("button", "Quitar apuntes fisica")).toBeVisible();
+  await expect(draft).toHaveValue("Explicame este apunte");
+  await screen.getByRole("button", "Enviar").click();
+  await expect(screen.getByText("Adjunté a mi biblioteca: «apuntes fisica».", { exact: false }).first()).toBeVisible();
+  await expect(draft).toBeVisible();
+  await draft.fill("Mi segunda consulta");
+  await browser.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/uri-list", "file:///C:/privado/un-apunte.pdf");
+    return document.querySelector(".chat .composer")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, null);
+  await expect(screen.getByRole("alert")).toContainText("Descargá el PDF");
+  await expect(draft).toHaveValue("Mi segunda consulta");
 });

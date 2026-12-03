@@ -4,6 +4,9 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+### Corregido
+- **ChatGPT Plus/Pro en Windows:** Eureka conserva las autorizaciones largas al conectar o renovar la cuenta. Si la sesión guardada ya no sirve, podés volver a conectarla en Ajustes sin borrar tus clases.
+
 ## [0.12.0] - 2026-12-01
 
 ### Nuevo

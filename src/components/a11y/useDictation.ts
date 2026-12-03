@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { errorText, languageApi } from "../../api";
+import { errorText, languageApi, localSpeechApi } from "../../api";
 import { useAccessibility } from "./AccessibilityContext";
 import { recordingForTranscription } from "../../lib/audio";
 import { micError, onPhone, systemDictation } from "../../lib/platform";
@@ -38,6 +38,8 @@ export function useDictation(onText: (text: string) => void) {
       };
       rec.current = r;
       r.start();
+      // Best effort: an actual transcription still reports load failures.
+      void localSpeechApi.prepareDictation().catch(() => {});
       setState("recording");
     } catch (e) {
       setError(micError(e));

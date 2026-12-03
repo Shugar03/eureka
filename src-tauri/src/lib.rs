@@ -1,4 +1,5 @@
 mod accounts;
+mod external_agents;
 mod activity;
 mod anki;
 mod career;
@@ -165,6 +166,11 @@ type CmdResult<T> = Result<T, String>;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+
+#[tauri::command]
+fn select_teacher(state: State<'_, AppState>, teacher: settings::ModelRef) -> CmdResult<()> {
+    state.settings.select_teacher(teacher).map_err(err)
 }
 
 #[tauri::command]
@@ -490,6 +496,9 @@ fn create_session(state: State<'_, AppState>, goal: String) -> CmdResult<Session
 /// agent decides what to do with it, including when to start the method.
 #[tauri::command]
 fn start_chat(state: State<'_, AppState>, message: String) -> CmdResult<Session> {
+    if state.settings.load().chat_agent.is_some() {
+        return Err("Hay una CLI seleccionada. Enviá el mensaje desde Inicio para compartirlo con ese agente.".into());
+    }
     if message.trim().is_empty() {
         return Err("Escribí un mensaje para empezar.".into());
     }
@@ -497,6 +506,20 @@ fn start_chat(state: State<'_, AppState>, message: String) -> CmdResult<Session>
         return Err("Es un mensaje muy largo: probá contarlo en partes.".into());
     }
     let mut s = Session::new_chat(&message);
+    state.sessions.save(&mut s).map_err(err)?;
+    state.activity.touch("chat");
+    Ok(s)
+}
+
+#[tauri::command]
+fn start_agent_chat(state: State<'_, AppState>, message: String, agent: external_agents::ChatAgent, books: Vec<String>) -> CmdResult<Session> {
+    let settings = state.settings.load();
+    if settings.chat_agent != Some(agent) { return Err("El proveedor cambió. Volvé a elegirlo antes de enviar.".into()); }
+    let first = external_agents::user_message(&state, &message, &books).map_err(err)?;
+    let mut s = Session::new_chat(&message);
+    s.chat_agent = Some(agent);
+    if agent == external_agents::ChatAgent::Antigravity { s.antigravity_model = settings.antigravity_model; }
+    s.messages = vec![first];
     state.sessions.save(&mut s).map_err(err)?;
     state.activity.touch("chat");
     Ok(s)
@@ -717,6 +740,7 @@ async fn send_message(
     id: String,
     input: Option<LearnerInput>,
     ui: Option<String>,
+    books: Option<Vec<String>>,
     on_event: Channel<AgentEvent>,
 ) -> CmdResult<()> {
     if let Some(ui) = ui {
@@ -731,9 +755,18 @@ async fn send_message(
         running.insert(id.clone(), cancel.clone());
     }
     let result = async {
+        let mut s = state.sessions.load(&id)?;
+        if s.chat_agent.is_some() {
+            if let Some(ref input) = input {
+                let msg = external_agents::user_message(&state, &input.text, books.as_deref().unwrap_or_default())?;
+                s.messages.push(msg);
+                s.agent_turn_started = false;
+                state.activity.touch("chat");
+            }
+            return external_agents::chat_turn(&state, &mut s, &on_event, cancel.subscribe()).await;
+        }
         if let Some(input) = input.filter(|i| !i.text.trim().is_empty()) {
             state.activity.touch("chat");
-            let mut s = state.sessions.load(&id)?;
             tools::add_learner_input(&mut s, input);
             state.sessions.save(&mut s)?;
             let _ = on_event.send(AgentEvent::Session { session: Box::new(s) });
@@ -790,6 +823,7 @@ fn get_graph(state: State<'_, AppState>) -> GraphView {
 #[tauri::command]
 async fn extract_session(state: State<'_, AppState>, id: String) -> CmdResult<Session> {
     let s = state.sessions.load(&id).map_err(err)?;
+    if s.chat_agent.is_some() { return Err("Este chat pertenece al agente elegido y no se extrae con otro proveedor.".into()); }
     let source = Source::Session { id: s.id.clone(), title: s.title.clone() };
     let messages = s.messages.len();
     let (_, propositions, chains) = extract::extract(&state, source, extract::session_transcript(&s)).await.map_err(err)?;
@@ -1024,8 +1058,8 @@ async fn find_exam_guide(state: State<'_, AppState>, name: String) -> CmdResult<
 // ── Carpetas de trabajo (AC-219..AC-222) ──
 
 #[tauri::command]
-fn folders_list(state: State<'_, AppState>) -> Vec<folders::Folder> {
-    state.folders.all()
+fn folders_list(state: State<'_, AppState>) -> CmdResult<Vec<folders::Folder>> {
+    state.folders.all().map_err(err)
 }
 
 /// AC-219: the folder comes from a dialog opened here, never from a path the page sends.
@@ -1255,16 +1289,32 @@ async fn transcribe_local(state: &AppState, audio: Vec<u8>, mime: &str, language
         anyhow::bail!("No pude preparar la grabación para la voz local. Probá de nuevo.");
     }
     let samples = local_speech::wav_samples(&audio)?;
+    with_speech_engine(state, info, move |engine| engine.transcribe(&samples, &language)).await
+}
+
+// The same lock guards warm-up and inference: a quick stop waits for the
+// in-flight load rather than loading a second copy.
+async fn with_speech_engine<T: Send + 'static>(
+    state: &AppState, info: &'static local_speech::LocalModel,
+    work: impl FnOnce(&mut local_speech::Engine) -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<T> {
     let (engine, data_dir) = (state.local_speech.clone(), state.data_dir.clone());
-    // CPU-heavy: off the async runtime. The model stays loaded for the next dictation.
     tokio::task::spawn_blocking(move || {
         let mut slot = engine.lock().unwrap_or_else(|p| p.into_inner());
         if slot.as_ref().map(|e| e.id) != Some(info.id) {
             *slot = Some(local_speech::Engine::load(&data_dir, info)?);
         }
-        slot.as_mut().unwrap().transcribe(&samples, &language)
+        work(slot.as_mut().unwrap())
     })
     .await?
+}
+
+#[tauri::command]
+async fn prepare_local_dictation(state: State<'_, AppState>) -> CmdResult<()> {
+    let speech = state.settings.load().roles.speech;
+    if speech.provider_id != local_speech::PROVIDER { return Ok(()); }
+    let info = local_speech::model(&speech.model).ok_or("Modelo de voz local desconocido.")?;
+    with_speech_engine(&state, info, |_| Ok(())).await.map_err(err)
 }
 
 #[tauri::command]
@@ -1469,6 +1519,8 @@ fn opened_deck(state: State<'_, AppState>) -> CmdResult<Option<share::Incoming>>
 /// What Ajustes sees of a connected account: never the tokens.
 #[derive(serde::Serialize)]
 pub struct AccountView {
+    pub background: bool,
+    pub reconnect: bool,
     pub provider_id: String,
     pub account_id: String,
     pub email: Option<String>,
@@ -1477,7 +1529,7 @@ pub struct AccountView {
 
 impl AccountView {
     fn of(account: accounts::Account) -> Self {
-        Self { provider_id: oauth::PROVIDER_ID.to_string(), account_id: account.account_id, email: account.email, expires: account.expires }
+        Self { background: account.grant.as_ref().is_some_and(|g| g.background), reconnect: account.grant.is_none(), provider_id: oauth::PROVIDER_ID.to_string(), account_id: account.account_id, email: account.email, expires: account.expires }
     }
 }
 
@@ -1489,39 +1541,79 @@ fn chatgpt_status(state: State<'_, AppState>) -> Option<AccountView> {
 /// Opens the browser and waits for the callback. Nothing is saved until the
 /// token exchange succeeds, so a cancelled sign-in leaves no half account.
 #[tauri::command]
-async fn chatgpt_connect(state: State<'_, AppState>) -> CmdResult<AccountView> {
-    let account = oauth::connect(oauth::ORIGINATOR, |url| {
+async fn chatgpt_connect(state: State<'_, AppState>, registration: Option<String>) -> CmdResult<AccountView> {
+    let _guard = agent::REFRESH_LOCK.try_lock().map_err(|_| "Hay otra operación de cuenta en curso. Reintentá.".to_string())?;
+    let mut registry = oauth::Registry::load(&state.data_dir).map_err(err)?;
+    let saved = registration.map(|id| registry.accounts.iter().find(|r| r.client_id == id).ok_or("Esa cuenta ya no está registrada.")).transpose()?;
+    let account = oauth::connect(&registry.host, saved, false, |url| {
         tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| anyhow::anyhow!("no se pudo abrir el navegador: {e}"))
     })
     .await
     .map_err(err)?;
+    let subject = account.grant.as_ref().unwrap().subject.clone();
+    if registry.accounts.iter().any(|r| r.client_id == account.account_id && r.subject != subject) {
+        return Err("No coincide la identidad de esta cuenta.".into());
+    }
+    registry.accounts.retain(|r| r.client_id != account.account_id);
+    registry.accounts.push(oauth::Registration { client_id: account.account_id.clone(), subject, email: account.email.clone() });
+    registry.save(&state.data_dir).map_err(err)?;
     state.accounts.put(oauth::PROVIDER_ID, &account).map_err(err)?;
     Ok(AccountView::of(account))
 }
 
 #[tauri::command]
-fn chatgpt_disconnect(state: State<'_, AppState>) -> CmdResult<()> {
-    state.accounts.remove(oauth::PROVIDER_ID).map_err(err)
+async fn chatgpt_disconnect(state: State<'_, AppState>) -> CmdResult<bool> {
+    let _guard = agent::REFRESH_LOCK.lock().await;
+    let account = state.accounts.get(oauth::PROVIDER_ID);
+    state.accounts.remove(oauth::PROVIDER_ID).map_err(err)?;
+    Ok(match account { Some(a) => oauth::revoke(&a).await, None => true })
+}
+
+#[tauri::command]
+async fn chatgpt_registrations(state: State<'_, AppState>) -> CmdResult<Vec<oauth::Registration>> {
+    let _guard = agent::REFRESH_LOCK.lock().await;
+    Ok(oauth::Registry::load(&state.data_dir).map_err(err)?.accounts)
+}
+
+#[tauri::command]
+async fn chatgpt_background(state: State<'_, AppState>, registration: String, enabled: bool) -> CmdResult<AccountView> {
+    let _guard = agent::REFRESH_LOCK.lock().await;
+    let mut a = state.accounts.get(oauth::PROVIDER_ID).filter(|a| a.account_id == registration).ok_or("La cuenta cambió.")?;
+    a.grant.as_mut().ok_or("Primero reconectá ChatGPT.")?.background = enabled;
+    state.accounts.put(oauth::PROVIDER_ID, &a).map_err(err)?;
+    Ok(AccountView::of(a))
+}
+
+#[derive(serde::Serialize)]
+struct CatalogError {
+    kind: &'static str,
+    message: String,
+}
+
+impl From<anyhow::Error> for CatalogError {
+    fn from(e: anyhow::Error) -> Self {
+        Self { kind: if e.is::<oauth::Reconnect>() { "reconnect" } else { "unavailable" }, message: e.to_string() }
+    }
 }
 
 /// The models the connected account may use. A ChatGPT subscription does not
 /// serve the provider's `/models`, and the list depends on the plan, so it is
 /// read from the account itself instead of from Settings.
 #[tauri::command]
-async fn chatgpt_models(state: State<'_, AppState>) -> CmdResult<Vec<llm::ModelInfo>> {
-    let account = state.accounts.get(oauth::PROVIDER_ID).ok_or_else(|| "No hay una cuenta de ChatGPT conectada.".to_string())?;
-    let account = agent::valid_account(&state, oauth::PROVIDER_ID, account).await.map_err(err)?;
+async fn chatgpt_models(state: State<'_, AppState>) -> Result<Vec<llm::ModelInfo>, CatalogError> {
+    let account = state.accounts.get(oauth::PROVIDER_ID).ok_or_else(|| CatalogError { kind: "reconnect", message: "Volvé a conectar ChatGPT.".into() })?;
+    let account = agent::valid_account(&state, oauth::PROVIDER_ID, account).await?;
     let ep = llm::Endpoint {
         base_url: oauth::API_BASE.to_string(),
         api_key: account.access,
         model: String::new(),
         context_tokens: 0,
         session: llm::app_session(),
-        subscription: Some(llm::Subscription { account_id: account.account_id, originator: account.originator }),
+        subscription: Some(llm::Subscription),
         usage: Default::default(),
         quick: false,
     };
-    llm::list_chatgpt_models(&ep).await.map_err(err)
+    Ok(llm::list_chatgpt_models(&ep).await?)
 }
 
 // ── Token usage (AC-186): read here, never sent anywhere ──
@@ -1771,8 +1863,18 @@ pub fn run() {
             update_whats_new,
             fetch_document,
             get_settings,
+            select_teacher,
             save_settings,
             chatgpt_status,
+            external_agents::external_agent_status,
+            external_agents::probe_antigravity,
+            external_agents::installed_chat_agents,
+            external_agents::antigravity_models,
+            external_agents::choose_antigravity_model,
+            external_agents::select_chat_agent,
+            start_agent_chat,
+            chatgpt_registrations,
+            chatgpt_background,
             chatgpt_connect,
             chatgpt_disconnect,
             chatgpt_models,
@@ -1919,6 +2021,7 @@ pub fn run() {
             read_images,
             generate_listening,
             transcribe_audio,
+            prepare_local_dictation,
             local_speech_status,
             local_speech_download,
             local_speech_remove,

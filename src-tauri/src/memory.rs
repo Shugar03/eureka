@@ -96,7 +96,7 @@ fn spoke(s: &Session) -> bool {
 /// Due for a pass: quiet for a while, and with enough new since the last one.
 pub fn due(s: &Session, now: DateTime<Utc>) -> bool {
     let seen = s.memory.as_ref().map_or(0, |m| m.messages);
-    spoke(s) && s.messages.len() >= seen + MIN_NEW_MESSAGES && now - s.updated_at >= chrono::Duration::minutes(IDLE_MINUTES)
+    s.chat_agent.is_none() && spoke(s) && s.messages.len() >= seen + MIN_NEW_MESSAGES && now - s.updated_at >= chrono::Duration::minutes(IDLE_MINUTES)
 }
 
 /// The graph needs the new messages too (same rule as the screen's re-extraction).
@@ -112,6 +112,7 @@ pub async fn consolidate(state: &AppState, id: &str) -> Result<()> {
 
 async fn consolidate_now(state: &AppState, id: &str) -> Result<()> {
     let s = state.sessions.load(id)?;
+    anyhow::ensure!(s.chat_agent.is_none(), "Los chats con agentes instalados no se envían a otro modelo para crear memoria.");
     let messages = s.messages.len();
     let transcript = crate::extract::session_transcript(&s);
     let memory = crate::practice::forced_valid(state, Role::Extractor, "remember_session", tool(), TOOL, crate::extract::truncate(transcript.clone()), |raw| parse(raw, messages)).await?;

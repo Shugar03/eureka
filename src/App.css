@@ -2242,3 +2242,11 @@ select option:disabled { color: var(--dim); }
 /* Tab strips in a header shrink to the screen and scroll inside it (Ajustes has six tabs). */
 .chat-head .tabs { min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .chat-head .tabs button { flex: none; white-space: nowrap; }
+
+[data-attachment-drop] :is(.goal-form, .composer) { position: relative; outline: 2px dashed var(--accent); outline-offset: -2px; }
+[data-attachment-drop] :is(.goal-form, .composer)::before {
+  content: "Soltá el archivo o el enlace al PDF";
+  position: absolute; z-index: 1; inset: 0; pointer-events: none; display: grid;
+  place-items: center; font-size: 0.875rem; color: var(--text); background: var(--surface);
+  border-radius: inherit;
+}

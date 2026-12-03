@@ -143,13 +143,20 @@ pub async fn endpoint_for(state: &AppState, role: Role) -> Result<Endpoint> {
         .iter()
         .find(|p| p.id == chosen.provider_id)
         .ok_or_else(|| anyhow!("El proveedor '{}' no existe.", chosen.provider_id))?;
-    let (base_url, access, subscription) = match state.accounts.get(&provider.id) {
+    let (base_url, access, subscription) = match state.accounts.for_inference(&provider.id)? {
         // A connected subscription replaces the API key for its provider and
         // speaks a different API (see `Endpoint::subscription`).
         Some(account) => {
+            if account.grant.is_none() { return Err(crate::oauth::Reconnect.into()); }
+            if role == Role::Speech { anyhow::bail!("El plan de ChatGPT no incluye transcripción por API. Elegí voz local en Ajustes."); }
+            if matches!(role, Role::Extractor | Role::Researcher) && !account.grant.as_ref().is_some_and(|g| g.background) {
+                anyhow::bail!("No autorizaste usar ChatGPT para memoria e investigaciones. Podés habilitarlo en Ajustes → Conexión.");
+            }
             let account = valid_account(state, &provider.id, account).await?;
-            let base_url = if account.base_url.trim().is_empty() { crate::oauth::API_BASE.to_string() } else { account.base_url.clone() };
-            let subscription = Subscription { account_id: account.account_id, originator: account.originator };
+            let base_url = crate::oauth::API_BASE.to_string();
+            #[cfg(test)]
+            let base_url = if account.base_url.starts_with("http://127.0.0.1:") { account.base_url.clone() } else { base_url };
+            let subscription = Subscription;
             (base_url, account.access, Some(subscription))
         }
         None => {
@@ -167,11 +174,12 @@ pub async fn endpoint_for(state: &AppState, role: Role) -> Result<Endpoint> {
 /// OpenAI rotates the refresh token on every use, so two refreshes racing with
 /// the same token log the account out. One at a time; the one that waited
 /// reads what the winner saved and does not refresh again.
-static REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The account with a token that still works. Refreshing writes the new pair
 /// back, so the next run does not refresh again.
 pub(crate) async fn valid_account(state: &AppState, provider_id: &str, account: crate::accounts::Account) -> Result<crate::accounts::Account> {
+    if account.grant.is_none() { return Err(crate::oauth::Reconnect.into()); }
     if !account.needs_refresh(chrono::Utc::now().timestamp_millis()) {
         return Ok(account);
     }
@@ -179,6 +187,7 @@ pub(crate) async fn valid_account(state: &AppState, provider_id: &str, account: 
     let Some(current) = state.accounts.get(provider_id) else {
         return Err(anyhow!("La cuenta de ChatGPT ya no está conectada. Conectala de nuevo en Ajustes."));
     };
+    if current.account_id != account.account_id || current.grant != account.grant { return Err(crate::oauth::Reconnect.into()); }
     if !current.needs_refresh(chrono::Utc::now().timestamp_millis()) {
         return Ok(current);
     }
@@ -424,7 +433,7 @@ pub fn library_search(state: &AppState, s: &Session, args: &str) -> (String, ser
         // NF-22: say which words matched, so a one-word match reads as weak.
         let fit = if h.weak { format!(" · coincidencia débil (solo: {})", h.matched.join(", ")) } else { format!(" · coincide: {}", h.matched.join(", ")) };
         text.push_str(&format!("\n[L{n}] «{}» · {}{page}{fit}\n{}\n", h.book_title, h.section, clip(&h.text, PASSAGE_CHARS)));
-        refs.push(serde_json::json!({ "n": n, "book_id": h.book_id, "book_title": h.book_title, "section_id": h.section_id, "section": h.section, "page": h.page }));
+        refs.push(serde_json::json!({ "n": n, "book_id": h.book_id, "book_title": h.book_title, "section_id": h.section_id, "section": h.section, "page": h.page, "passage": crate::library::passage_key(&h.section, &h.text) }));
     }
     // AC-189: all weak, or the best passage shares under half of the query's words
     // (in NF-22 that flags 6 of the 12 paraphrases and none of the 36 keyword questions).
@@ -435,7 +444,7 @@ pub fn library_search(state: &AppState, s: &Session, args: &str) -> (String, ser
     if let Some(hint) = hint {
         text.push_str(&format!("\n{hint}\n"));
     }
-    text.push_str("\nCitá lo que uses con su número, ej.: [L1]. No cites lo que no esté acá. Para la sección completa: library_read.");
+    text.push_str("\nCitá lo que uses con su número, ej.: [L1]. No cites lo que no esté acá. Para leer el pasaje citado: library_read.");
     // NF-22: what this search adds to the teacher's context, for the transcript.
     let tokens = crate::context::estimate_tokens(&[Msg::tool("", text.clone(), None)]);
     (text, serde_json::json!({ "kind": "library", "query": query, "refs": refs, "tokens": tokens, "retry": retry }))
@@ -449,12 +458,30 @@ pub fn library_read(state: &AppState, s: &Session, args: &str) -> String {
     let Some(r) = want.and_then(|n| refs.iter().find(|r| r["n"].as_u64() == Some(n))) else {
         return "error: ese fragmento no existe; usá un número que haya devuelto library_search (ej.: 'L1')".into();
     };
-    let Ok(book) = state.library.load(r["book_id"].as_str().unwrap_or("")) else {
+    let book_id = r["book_id"].as_str().unwrap_or("");
+    if let Some(key) = r["passage"].as_str() {
+        let page = r["page"].as_u64().and_then(|p| u32::try_from(p).ok());
+        let index = state.library.index();
+        let Some((section, passage)) = index.read_passage(book_id, page, key) else {
+            return "error: el pasaje cambió o ya no existe; volvé a buscarlo con library_search".into();
+        };
+        let location = page.map(|p| format!(" · p. {p}")).unwrap_or_default();
+        return format!("«{}» · {section}{location}\n\n{}\n\n(Citá este pasaje como [L{}].)", r["book_title"].as_str().unwrap_or(""), clip(passage, SECTION_CHARS), r["n"]);
+    }
+    // Legacy session: no passage fingerprint. Only use its original section
+    // if it still has the same identity after a reimport.
+    let Ok(book) = state.library.load(book_id) else {
         return "error: ese libro ya no está en la biblioteca".into();
     };
+    if book.ocr.as_ref().is_some_and(|o| o.layout_version > 0) {
+        return "error: la referencia es anterior al nuevo índice; volvé a buscarla con library_search".into();
+    }
     let Some(sec) = book.sections.iter().find(|x| Some(x.id as u64) == r["section_id"].as_u64()) else {
         return "error: esa sección ya no existe".into();
     };
+    if r["section"].as_str().is_some_and(|path| path != book.path(sec.id)) {
+        return "error: el índice del libro cambió; volvé a buscar el pasaje con library_search".into();
+    }
     let page_of = |l: &str| l.trim().strip_prefix("<!-- p:").and_then(|x| x.strip_suffix("-->")).map(|p| p.trim().to_string());
     let lines: Vec<&str> = sec.markdown.lines().collect();
     // AC-205: a long section (a scanned book with no headings is one section) is read from
@@ -627,7 +654,8 @@ async fn run_steps(state: &AppState, session_id: &str, ch: &Channel<AgentEvent>,
         ep.usage.step = Some(step as u32);
         let mut defs = tools::definitions_for(s.phase);
         // AC-219: the folder tools exist only once a folder is shared (nothing to pay otherwise).
-        let shared = state.folders.all();
+        // Fail closed on unreadable permissions without blocking unrelated lessons.
+        let shared = state.folders.all().unwrap_or_default();
         if s.phase == Phase::Chat && !shared.is_empty() {
             defs.as_array_mut().unwrap().extend(crate::folders::definitions());
         }

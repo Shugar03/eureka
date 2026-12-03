@@ -77,6 +77,12 @@ pub struct ExamLink {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub antigravity_model: Option<crate::external_agents::AgentModel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_agent: Option<crate::external_agents::ChatAgent>,
+    #[serde(default)]
+    pub agent_turn_started: bool,
     pub id: String,
     pub title: String,
     pub goal: String,
@@ -136,6 +142,9 @@ impl Session {
         let now = Utc::now();
         let title: String = goal.chars().take(80).collect();
         Self {
+            chat_agent: None,
+            antigravity_model: None,
+            agent_turn_started: false,
             id: uuid::Uuid::new_v4().simple().to_string(),
             title,
             goal: goal.to_string(),

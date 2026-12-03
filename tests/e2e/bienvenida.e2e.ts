@@ -55,6 +55,7 @@ test("AC-92 se puede omitir todo, y volver a verla desde Mi espacio", async ({ a
   await goTo(screen, "Ajustes");
   await screen.getByRole("tab", "Mi espacio").click();
   await screen.getByLabel("Tu nombre").fill("Jessica");
+  await screen.getByText("Mis estudios y cómo quiero que me hablen").click();
   await screen.getByRole("radio", /^Ella/).click();
   await screen.getByRole("button", "Volver a ver la bienvenida").click();
   const dialog = screen.getByRole("dialog", "Bienvenida");

@@ -1,6 +1,20 @@
 Eureka
 Copyright (c) Shugar03. Licensed under AGPL-3.0-only (see LICENSE).
 
+Provider marks: LobeHub Icons (MIT), Copyright (c) 2023 LobeHub.
+Source: https://github.com/lobehub/lobe-icons
+License included in public/provider-marks/LICENSE.txt. Brand names and marks
+belong to their respective owners.
+
+Installed-agent marks are sourced from the publishers, not from LobeHub:
+  Antigravity: https://antigravity.google/favicon.svg
+  Codex: icon published by OpenAI at https://marketplace.visualstudio.com/items?itemName=openai.chatgpt
+  Claude Code: icon published by Anthropic at https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code
+  Devin: https://devin.ai/favicon.svg
+  Hermes Agent: site icon linked by https://hermes-agent.nousresearch.com/
+  OpenClaw: https://openclaw.ai/favicon.svg
+These marks identify the respective tools; their use does not imply endorsement.
+
 Eureka does not ship these models: it downloads them only when the person
 chooses the voice "En esta PC" (Settings > Advanced > Voice).
 
