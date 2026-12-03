@@ -4,6 +4,8 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+## [0.13.0] - 2026-12-03
+
 ### Nuevo
 - **Agentes instalados en el chat:** en Windows podés elegir Antigravity como proveedor de chats nuevos y cambiar su modelo sin salir de la conversación. Eureka usa la CLI oficial validada, con una sesión aislada y sin permisos de archivos ni terminal. Claude Code, Devin, Hermes y OpenClaw se identifican con su logo, pero quedan bloqueados hasta validar autorización e integración.
 - **Capturas y PDFs en el mensaje:** pegá una captura con Ctrl+V o arrastrá un PDF al chat sin perder el borrador. Si el documento todavía se está leyendo, Eureka avisa antes de enviarlo.
@@ -168,6 +170,7 @@ Primera versión pública.
 - Consola de código en diez lenguajes.
 - Actualizaciones automáticas firmadas.
 
+[0.13.0]: https://github.com/Shugar03/eureka/releases/tag/v0.13.0
 [0.12.1]: https://github.com/Shugar03/eureka/releases/tag/v0.12.1
 [0.12.0]: https://github.com/Shugar03/eureka/releases/tag/v0.12.0
 [0.11.0]: https://github.com/Shugar03/eureka/releases/tag/v0.11.0
