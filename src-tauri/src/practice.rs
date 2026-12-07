@@ -653,6 +653,41 @@ async fn call_tool(ep: &llm::Endpoint, system: &str, msgs: &[Msg], tools: &Value
     }
 }
 
+fn role_label(role: Role) -> &'static str {
+    match role {
+        Role::Prober => "Diagnóstico",
+        Role::Teacher => "Profesor",
+        Role::Extractor => "Extractor",
+        Role::Practice => "Práctica",
+        Role::Researcher => "Investigador",
+        Role::Speech => "Voz",
+    }
+}
+
+/// When a hidden Avanzado override fails, say which model actually ran: the
+/// main teacher shown in Conexión otherwise looks guilty for someone else's error.
+fn override_note(state: &AppState, role: Role) -> Option<String> {
+    let settings = state.settings.load();
+    let own = match role {
+        Role::Prober => &settings.roles.prober,
+        Role::Teacher => &settings.roles.teacher,
+        Role::Extractor => &settings.roles.extractor,
+        Role::Practice => &settings.roles.practice,
+        Role::Researcher => &settings.roles.researcher,
+        Role::Speech => &settings.roles.speech,
+    };
+    if own.model.trim().is_empty() || (own.provider_id == settings.roles.teacher.provider_id && own.model == settings.roles.teacher.model) {
+        return None;
+    }
+    let provider = settings.providers.iter().find(|p| p.id == own.provider_id).map(|p| p.label.as_str()).unwrap_or(own.provider_id.as_str());
+    Some(format!(
+        "Esta tarea no usó el profesor principal: usó {} · {}, configurado para «{}» en Ajustes → Avanzado → Modelos y voz.",
+        provider,
+        own.model,
+        role_label(role)
+    ))
+}
+
 /// A forced-tool call whose result must pass `validate` (audit item 8).
 /// If the model ignores the named tool, or the provider refuses to force it,
 /// it is asked again with a looser `tool_choice` (see `call_tool`); if the
@@ -661,18 +696,27 @@ async fn call_tool(ep: &llm::Endpoint, system: &str, msgs: &[Msg], tools: &Value
 pub async fn forced_valid<T>(state: &AppState, role: Role, prompt: &str, tool: Value, name: &str, input: String, validate: impl Fn(&str) -> Result<T>) -> Result<T> {
     let mut ep = endpoint_for(state, role).await?;
     ep.usage.purpose = prompt.into();
+    let note = override_note(state, role);
+    let result = forced_valid_with(state, &ep, prompt, tool, name, input, validate).await;
+    match (result, note) {
+        (Err(e), Some(note)) => Err(anyhow!("{e}\n\n{note}")),
+        (result, _) => result,
+    }
+}
+
+async fn forced_valid_with<T>(state: &AppState, ep: &llm::Endpoint, prompt: &str, tool: Value, name: &str, input: String, validate: impl Fn(&str) -> Result<T>) -> Result<T> {
     let system = state.prompts.get(prompt)?;
     let tools = json!([tool]);
     let input = if LEARNER_FACING.contains(&prompt) { with_access(state, input) } else { input };
     let mut msgs = vec![Msg::user(input, None)];
-    let call = call_tool(&ep, &system, &msgs, &tools, name).await?.ok_or_else(|| anyhow!("el modelo no devolvió {name}"))?;
+    let call = call_tool(ep, &system, &msgs, &tools, name).await?.ok_or_else(|| anyhow!("el modelo no devolvió {name}"))?;
     match validate(&call.function.arguments) {
         Ok(v) => Ok(v),
         Err(first) => {
             msgs.push(Msg { role: "assistant".into(), content: None, tool_calls: Some(vec![call.clone()]), tool_call_id: None, meta: None });
             msgs.push(Msg::tool(&call.id, format!("error: {first}"), None));
             msgs.push(Msg::user(format!("Corregí lo que dice el error y volvé a llamar `{name}` con todos los datos."), None));
-            let retry = call_tool(&ep, &system, &msgs, &tools, name).await?.ok_or(first)?;
+            let retry = call_tool(ep, &system, &msgs, &tools, name).await?.ok_or(first)?;
             validate(&retry.function.arguments)
         }
     }

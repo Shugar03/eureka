@@ -4,6 +4,12 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+### Corregido
+- **«Crear mi preparación» dice qué modelo falló:** si una tarea usa un modelo auxiliar distinto del profesor, el error nombra ese servicio y dónde cambiarlo en vez de hacer creer que falló ChatGPT.
+- **Los errores del proveedor se leen:** Eureka muestra el mensaje («tu suscripción terminó», por ejemplo) en vez de pegar el JSON completo.
+- **ChatGPT sirve para acciones directas:** crear una preparación o investigar a pedido ya no exige el permiso de segundo plano; ese permiso queda solo para la memoria automática.
+- **Ajustes avisa si las tareas auxiliares usan otro servicio** y permite volver al profesor principal con un botón, sin borrar claves ni la voz.
+
 ## [0.13.0] - 2026-12-03
 
 ### Nuevo

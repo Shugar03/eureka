@@ -249,6 +249,7 @@ function ConnectionTab() {
   const [model, setModel] = useState("");
   const [key, setKey] = useState("");
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [auxStatus, setAuxStatus] = useState<{ ok: boolean; text: string } | null>(null);
   // A connected subscription replaces the API key for its provider.
   const [account, setAccount] = useState<AccountView | null | undefined>();
   const chatgpt = !!account;
@@ -334,6 +335,17 @@ function ConnectionTab() {
 
   const t = view.roles.teacher;
   const teacherProvider = view.providers.find((p) => p.id === t.provider_id);
+  const foreignAuxiliary = (["prober", "extractor", "practice", "researcher"] as const)
+    .map((id) => ({ id, label: ROLE_INFO.find((r) => r.id === id)?.label ?? id, ref: view.roles[id] }))
+    .filter(({ ref }) => ref.provider_id && ref.model && ref.provider_id !== t.provider_id);
+  const useMainForAuxiliary = async () => {
+    try {
+      setView(await api.resetAuxiliaryRoles());
+      setAuxStatus({ ok: true, text: "Listo: diagnóstico, extractor, práctica e investigación ahora usan el profesor principal." });
+    } catch (e) {
+      setAuxStatus({ ok: false, text: errorText(e) });
+    }
+  };
   const canCheck = !!(teacherProvider?.has_key || (chatgpt && teacherProvider?.id === "openai"));
   const checked = !subTeacher && connection?.view === view ? connection : null;
   const subOk = subscription.state === "ready" && subscription.models.some(m => m.id === t.model);
@@ -360,6 +372,19 @@ function ConnectionTab() {
         <summary><Icon name="plug" /><span>Usar una clave de otro servicio</span></summary>
         <QuickSetup onDone={d => { setProvider(d.provider_id); setModel(d.model); api.getSettings().then(setView).catch(() => {}); }} />
       </details>
+      {foreignAuxiliary.length > 0 && !view.chat_agent && (
+        <section className="card auxiliary-warning" aria-label="Tareas auxiliares con otro servicio">
+          <h3>Algunas tareas usan otro servicio</h3>
+          <p className="muted small">
+            {foreignAuxiliary.map(({ label, ref }) => `${label}: ${view.providers.find((p) => p.id === ref.provider_id)?.label ?? ref.provider_id} · ${ref.model}`).join(" · ")}.{" "}
+            Si ese servicio falla, una preparación, práctica, memoria o investigación puede fallar aunque el chat use el profesor principal.
+          </p>
+          <div className="row-end">
+            <button type="button" className="btn small" onClick={useMainForAuxiliary}>Usar el profesor principal para todo</button>
+          </div>
+        </section>
+      )}
+      {auxStatus && <p className={auxStatus.ok ? "muted small" : "error-text small"} role={auxStatus.ok ? "status" : "alert"}>{auxStatus.text}</p>}
       <div className="teacher-current"><ProviderMark id={view.chat_agent || t.provider_id} label={teacherProvider?.label} /><div><strong>Profesor actual</strong>
       <p className={!view.chat_agent && (!t.model || !teacherProvider || !canCheck || checked?.ok === false || (subTeacher && !subOk)) ? "warn-text" : ""} role="status" data-testid="connection-state">
         {view.chat_agent ? `Chats nuevos: ${agentName(view.chat_agent)} · CLI instalada` : connectionText}

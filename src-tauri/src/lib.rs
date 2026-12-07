@@ -184,6 +184,13 @@ fn save_settings(state: State<'_, AppState>, input: SettingsInput) -> CmdResult<
     Ok(state.settings.view())
 }
 
+#[tauri::command]
+fn reset_auxiliary_roles(state: State<'_, AppState>) -> CmdResult<SettingsView> {
+    state.settings.reset_auxiliary_roles().map_err(err)?;
+    Ok(state.settings.view())
+}
+
+
 // ── Acompañamiento (AC-82..88) ──
 
 #[tauri::command]
@@ -1865,6 +1872,7 @@ pub fn run() {
             get_settings,
             select_teacher,
             save_settings,
+            reset_auxiliary_roles,
             chatgpt_status,
             external_agents::external_agent_status,
             external_agents::probe_antigravity,

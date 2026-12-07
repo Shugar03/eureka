@@ -910,6 +910,9 @@ export function install() {
         if (args.agent && !(params.has("cli") && args.agent === "antigravity" && args.adult)) throw "Agente no disponible.";
         store.chatAgent = args.agent as ChatAgent | null;
         return null;
+      case "reset_auxiliary_roles":
+        for (const role of ["prober", "extractor", "practice", "researcher"] as const) store.settings.roles[role] = { provider_id: "", model: "" };
+        return settingsView();
       case "select_teacher":
         store.chatAgent = null;
         store.settings.roles.teacher = clone(args.teacher as SettingsInput["roles"]["teacher"]);

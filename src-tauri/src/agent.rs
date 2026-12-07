@@ -121,6 +121,16 @@ impl Role {
 }
 
 pub async fn endpoint_for(state: &AppState, role: Role) -> Result<Endpoint> {
+    endpoint_for_context(state, role, false).await
+}
+
+/// An autonomous pass (memory consolidation), not something the person just
+/// asked for. Subscription plans need their explicit background grant here.
+pub async fn endpoint_for_background(state: &AppState, role: Role) -> Result<Endpoint> {
+    endpoint_for_context(state, role, true).await
+}
+
+async fn endpoint_for_context(state: &AppState, role: Role, background: bool) -> Result<Endpoint> {
     let settings = state.settings.load();
     let keys = state.settings.keys();
     let own = match role {
@@ -149,7 +159,7 @@ pub async fn endpoint_for(state: &AppState, role: Role) -> Result<Endpoint> {
         Some(account) => {
             if account.grant.is_none() { return Err(crate::oauth::Reconnect.into()); }
             if role == Role::Speech { anyhow::bail!("El plan de ChatGPT no incluye transcripción por API. Elegí voz local en Ajustes."); }
-            if matches!(role, Role::Extractor | Role::Researcher) && !account.grant.as_ref().is_some_and(|g| g.background) {
+            if background && matches!(role, Role::Extractor | Role::Researcher) && !account.grant.as_ref().is_some_and(|g| g.background) {
                 anyhow::bail!("No autorizaste usar ChatGPT para memoria e investigaciones. Podés habilitarlo en Ajustes → Conexión.");
             }
             let account = valid_account(state, &provider.id, account).await?;

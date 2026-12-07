@@ -403,6 +403,15 @@ impl SettingsStore {
         self.save_choice(&s)
     }
 
+    pub fn reset_auxiliary_roles(&self) -> Result<()> {
+        let mut s = self.load();
+        s.roles.prober = ModelRef::default();
+        s.roles.extractor = ModelRef::default();
+        s.roles.practice = ModelRef::default();
+        s.roles.researcher = ModelRef::default();
+        self.save_choice(&s)
+    }
+
     pub fn select_chat_agent(&self, agent: Option<crate::external_agents::ChatAgent>) -> Result<()> {
         let mut s = self.load();
         s.chat_agent = agent;
@@ -514,6 +523,30 @@ mod tests {
 
         let settings = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         assert!(!settings.contains("sk-"), "keys never go to settings.json");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn resetting_auxiliary_roles_keeps_the_teacher_and_the_voice() {
+        let (st, dir) = store();
+        let mut roles = Roles::default();
+        roles.teacher = ModelRef { provider_id: "openai".into(), model: "main".into(), context_k: Some(500) };
+        roles.prober = ModelRef { provider_id: "opencode-go".into(), model: "cheap".into(), context_k: None };
+        roles.extractor = roles.prober.clone();
+        roles.practice = roles.prober.clone();
+        roles.researcher = roles.prober.clone();
+        roles.speech = ModelRef { provider_id: "local".into(), model: "whisper-base".into(), context_k: None };
+        let mut input = input(&[("openai", Some("sk"), false), ("opencode-go", Some("oc"), false)]);
+        input.roles = roles;
+        st.save(input).unwrap();
+        st.reset_auxiliary_roles().unwrap();
+        let saved = st.load();
+        assert_eq!(saved.roles.teacher.model, "main");
+        assert_eq!(saved.roles.speech.model, "whisper-base");
+        for role in [&saved.roles.prober, &saved.roles.extractor, &saved.roles.practice, &saved.roles.researcher] {
+            assert!(role.provider_id.is_empty() && role.model.is_empty());
+        }
+        assert_eq!(st.keys().get("opencode-go").map(String::as_str), Some("oc"), "credentials are untouched");
         std::fs::remove_dir_all(dir).ok();
     }
 

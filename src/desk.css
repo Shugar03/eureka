@@ -83,6 +83,9 @@
 .connect-other > .card { margin-bottom: 12px; }
 .agent-consent { display: flex; align-items: baseline; gap: 8px; }
 .agent-consent input[type="checkbox"] { width: auto; flex: none; }
+.auxiliary-warning h3 { margin: 0 0 6px; font-size: 15px; }
+.auxiliary-warning p { margin: 0; overflow-wrap: anywhere; }
+.auxiliary-warning .row-end { margin-top: 10px; }
 .teacher-current { gap: 12px; font-size: 13px; overflow-wrap: anywhere; }
 .teacher-current p { color: var(--muted); }
 .teacher-current p.warn-text { color: var(--warn); }

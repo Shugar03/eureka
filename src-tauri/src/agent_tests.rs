@@ -3644,12 +3644,14 @@ async fn subscription_models_send_the_stored_token_and_explain_unauthorized() {
 async fn subscription_migration_and_background_tasks_fail_closed() {
     let f = fake(vec![]).await;
     let (st, _dir) = subscription_state(&f);
-    assert!(endpoint_for(&st, Role::Researcher).await.is_err());
-    assert!(endpoint_for(&st, Role::Extractor).await.is_err());
+    assert!(endpoint_for(&st, Role::Researcher).await.is_ok(), "a direct, person-initiated use is not background use");
+    assert!(endpoint_for(&st, Role::Extractor).await.is_ok());
+    assert!(endpoint_for_background(&st, Role::Researcher).await.is_err());
+    assert!(endpoint_for_background(&st, Role::Extractor).await.is_err());
     let mut a = st.accounts.get("fake").unwrap();
     a.grant.as_mut().unwrap().background = true;
     st.accounts.put("fake", &a).unwrap();
-    assert!(endpoint_for(&st, Role::Researcher).await.is_ok());
+    assert!(endpoint_for_background(&st, Role::Researcher).await.is_ok());
     a.grant = None;
     st.accounts.put("fake", &a).unwrap();
     assert!(
@@ -3815,6 +3817,44 @@ async fn a_provider_that_rejects_stream_options_still_answers() {
         Some("Hola.")
     );
     assert!(st.usage.all().iter().all(|e| !e.known));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn a_forced_call_names_an_auxiliary_override_that_failed() {
+    let f = fake(vec![Reply::Status(403, r#"{"error":{"message":"expired","metadata":{"workspace":"w"}}}"#)]).await;
+    let (st, dir) = state(&f, true, "");
+    let current = st.settings.load();
+    let mut roles = current.roles.clone();
+    roles.extractor = ModelRef { provider_id: "fake".into(), model: "cheap".into(), ..Default::default() };
+    st.settings
+        .save(SettingsInput {
+            search: None,
+            providers: current
+                .providers
+                .iter()
+                .map(|p| ProviderInput { provider: p.clone(), api_key: None, clear_key: false })
+                .collect(),
+            roles,
+        })
+        .unwrap();
+
+    let err = crate::practice::forced_valid(
+        &st,
+        Role::Extractor,
+        "summarize_history",
+        crate::context::summary_tool(),
+        crate::context::SUMMARY_TOOL,
+        "x".into(),
+        crate::context::parse_summary,
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("expired"), "{err}");
+    assert!(err.contains("Esta tarea no usó el profesor principal"), "{err}");
+    assert!(err.contains("Fake · cheap") && err.contains("«Extractor»"), "{err}");
+    assert!(!err.contains("metadata"), "{err}");
     std::fs::remove_dir_all(dir).ok();
 }
 

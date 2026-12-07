@@ -190,6 +190,34 @@ pub fn overloaded(status: u16, body: &str) -> bool {
     matches!(status, 429 | 503 | 529) && body.to_lowercase().contains("overload")
 }
 
+fn message_in_json(v: &Value) -> Option<String> {
+    for path in ["/error/message", "/message", "/detail/message", "/detail/error/message"] {
+        if let Some(m) = v.pointer(path).and_then(Value::as_str).map(str::trim).filter(|m| !m.is_empty()) {
+            return Some(m.split_whitespace().collect::<Vec<_>>().join(" "));
+        }
+    }
+    for key in ["error", "detail"] {
+        if let Some(inner) = v.get(key) {
+            if let Some(m) = inner.as_str().map(str::trim).filter(|m| !m.is_empty()) {
+                return Some(m.split_whitespace().collect::<Vec<_>>().join(" "));
+            }
+            if let Some(m) = message_in_json(inner) {
+                return Some(m);
+            }
+        }
+    }
+    None
+}
+
+/// Human-readable provider failure: the message inside the usual JSON error
+/// envelope, never a whole nested JSON document pasted into the chat.
+pub fn provider_failure(status: reqwest::StatusCode, body: &str) -> String {
+    let body = body.trim();
+    let detail = serde_json::from_str::<Value>(body).ok().and_then(|v| message_in_json(&v)).unwrap_or_else(|| body.split_whitespace().collect::<Vec<_>>().join(" "));
+    let detail: String = detail.chars().take(600).collect();
+    format!("el proveedor respondió {status}: {detail}")
+}
+
 /// How long the provider asked to wait, capped: a turn never stalls for long.
 fn retry_after(h: &reqwest::header::HeaderMap) -> std::time::Duration {
     let get = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<f64>().ok());
@@ -279,7 +307,7 @@ async fn stream_completions(
             }
             bail!("El proveedor está saturado: probé {} veces por distintos caminos y no respondió. Probá en unos minutos o elegí otro modelo en Ajustes → Conexión. (respondió {status}: {text})", OVERLOAD_RETRIES + 1);
         }
-        bail!("el proveedor respondió {status}: {text}");
+        bail!("{}", provider_failure(status, &text));
     };
     let mut parser = SseParser::default();
     pump(resp, &mut parser, on_text, cancelled).await?;
@@ -390,7 +418,7 @@ async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response> {
     }
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
-    bail!("el proveedor respondió {status}: {text}");
+    bail!("{}", provider_failure(status, &text));
 }
 
 /// The read loop both parsers share: feed bytes, emit deltas, stop on demand.
@@ -813,7 +841,8 @@ pub async fn list_model_infos(base_url: &str, api_key: &str) -> Result<Vec<Model
         .await?;
     if !resp.status().is_success() {
         let status = resp.status();
-        bail!("el proveedor respondió {status}: {}", resp.text().await.unwrap_or_default());
+        let text = resp.text().await.unwrap_or_default();
+        bail!("{}", provider_failure(status, &text));
     }
     Ok(parse_models(&resp.json().await?))
 }
@@ -975,6 +1004,15 @@ mod tests {
         let mut p = SseParser::default();
         let err = p.push(b"data: {\"error\":{\"message\":\"rate limited\"}}\n").unwrap_err();
         assert!(err.to_string().contains("rate limited"));
+    }
+
+    #[test]
+    fn provider_errors_show_the_message_not_the_whole_json() {
+        let body = r#"{"error":{"type":"permission_error","message":"Your OpenCode Go subscription has ended. Get it back at https://opencode.ai/x","metadata":{"workspace":"w"}}}"#;
+        let shown = provider_failure(reqwest::StatusCode::FORBIDDEN, body);
+        assert!(shown.contains("403 Forbidden"), "{shown}");
+        assert!(shown.contains("subscription has ended"), "{shown}");
+        assert!(!shown.contains("metadata") && !shown.contains("\"type\""), "{shown}");
     }
 
     #[test]

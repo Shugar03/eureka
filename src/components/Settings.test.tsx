@@ -285,6 +285,37 @@ describe("Settings › Conexión", () => {
     expect(list).toHaveBeenCalledTimes(2);
   });
 
+  it("warns when auxiliary tasks use another provider and can put everything back on the teacher", async () => {
+    const saved = await api.getSettings();
+    const withAuxiliary = {
+      ...saved,
+      roles: {
+        ...saved.roles,
+        extractor: { provider_id: "opencode-go", model: "cheap" },
+        practice: { provider_id: "opencode-go", model: "cheap" },
+      },
+    };
+    vi.spyOn(api, "getSettings").mockResolvedValue(withAuxiliary);
+    const reset = vi.spyOn(api, "resetAuxiliaryRoles").mockResolvedValue({
+      ...withAuxiliary,
+      roles: {
+        ...withAuxiliary.roles,
+        prober: { provider_id: "", model: "" },
+        extractor: { provider_id: "", model: "" },
+        practice: { provider_id: "", model: "" },
+        researcher: { provider_id: "", model: "" },
+      },
+    });
+    render(<Settings onBack={() => {}} />);
+    const warning = await screen.findByRole("region", { name: "Tareas auxiliares con otro servicio" });
+    expect(warning).toHaveTextContent("Extractor: OpenCode Go · cheap");
+    expect(warning).toHaveTextContent("aunque el chat use el profesor principal");
+    await userEvent.click(within(warning).getByRole("button", { name: "Usar el profesor principal para todo" }));
+    expect(reset).toHaveBeenCalled();
+    expect(await screen.findByText(/Listo: diagnóstico, extractor, práctica e investigación/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Tareas auxiliares con otro servicio" })).toBeNull();
+  });
+
   it("checks saved credentials, independently of the dropdown", async () => {
     const pending: (() => void)[] = [];
     vi.spyOn(api, "checkProvider").mockImplementation(() => new Promise((done) => { pending.push(done); }));

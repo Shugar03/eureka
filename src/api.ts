@@ -107,6 +107,7 @@ export const api = {
   startAgentChat: (message: string, agent: ChatAgent, books: string[]) => invoke<Session>("start_agent_chat", { message, agent, books }),
   getSettings: () => invoke<SettingsView>("get_settings"),
   saveSettings: (input: SettingsInput) => invoke<SettingsView>("save_settings", { input }).then(credentialsChanged),
+  resetAuxiliaryRoles: () => invoke<SettingsView>("reset_auxiliary_roles").then(credentialsChanged),
   selectTeacher: (teacher: ModelRef) => invoke<void>("select_teacher", { teacher }).then(changed),
   listModels: (providerId: string) => invoke<string[]>("list_models", { providerId }),
   checkProvider: (providerId: string) => invoke<void>("check_provider", { providerId }),
