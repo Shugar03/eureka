@@ -4,6 +4,8 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+## [0.14.0] - 2026-12-08
+
 ### Nuevo
 - **Gráficos matemáticos y físicos interactivos (`show_plot`):** curvas, paramétricas, tangentes con pendiente, áreas de integrales, vectores y sliders en Canvas HiDPI con KaTeX, zoom/pan y panel lateral.
 - **Mapas conceptuales interactivos (`show_concept_map`):** nodos con fórmulas KaTeX y grupos semánticos, zoom/pan, inspector al tocar un concepto y botón para preguntarle al profesor.
@@ -181,6 +183,7 @@ Primera versión pública.
 - Consola de código en diez lenguajes.
 - Actualizaciones automáticas firmadas.
 
+[0.14.0]: https://github.com/Shugar03/eureka/releases/tag/v0.14.0
 [0.13.0]: https://github.com/Shugar03/eureka/releases/tag/v0.13.0
 [0.12.1]: https://github.com/Shugar03/eureka/releases/tag/v0.12.1
 [0.12.0]: https://github.com/Shugar03/eureka/releases/tag/v0.12.0
