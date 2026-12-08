@@ -84,7 +84,7 @@ pub fn definitions() -> Value {
             "required": ["title", "mermaid"]
           })),
         f("show_demo",
-          "Muestra una demo interactiva (un documento HTML con CSS y JS inline, sin red ni recursos externos) en un marco aislado. La demo se ve chica en el chat y el aprendiz puede abrirla en un panel o a pantalla completa, así que diseñala para cualquier tamaño: sin anchos fijos en píxeles, con la ilustración (SVG con viewBox) ocupando el espacio disponible y los controles y el texto explicativo juntos, a la vista, sin depender del scroll. No termina el turno.",
+          "Muestra una demo interactiva (un documento HTML con CSS y JS inline, sin red ni recursos externos) en un marco aislado. El aprendiz puede agrandarla, así que diseñala para cualquier tamaño: sin anchos fijos en píxeles, con la ilustración (SVG con viewBox) ocupando el espacio disponible y controles y texto a la vista, sin scroll. Vars del tema (--bg, --text, --viz-a..d) y window.Eureka (theme, fitCanvas, plane, loop) ya vienen inyectadas. No termina el turno.",
           json!({
             "type": "object",
             "properties": {
@@ -92,6 +92,35 @@ pub fn definitions() -> Value {
               "html": { "type": "string", "description": "Documento HTML completo y autocontenido." }
             },
             "required": ["title", "html"]
+          })),
+        f("show_plot",
+          "Gráfico interactivo (preferila a show_demo). Expresiones: + - * / ^, (), impl. 2x, sin cos tan asin acos atan atan2 sinh cosh tanh sqrt cbrt abs exp ln log log2 floor ceil round sign min max clamp pow mod step, pi e tau inf, x (t paramétricas) y params. No termina el turno.",
+          serde_json::from_str::<Value>(r#"{
+            "type": "object",
+            "properties": {
+              "title": { "type": "string", "description": "también subtitle, x_label, y_label" },
+              "x_range": { "type": "array", "description": "[min,max] def [-6,6] (y_range [-4,4])", "items": { "type": "number" } },
+              "y_range": { "type": "array", "items": { "type": "number" } },
+              "equal_aspect": { "type": "boolean" },
+              "params": { "type": "array", "description": "≤6: {name ej a|v0|theta,label?,min,max,step?,value,unit?}", "items": {} },
+              "series": { "type": "array", "description": "≤8: {kind fn|parametric|points def fn;expr f(x) \"a*sin(b*x)\";parametric x_expr+y_expr+t_range def [0,2π];points [[x,y]];label LaTeX;color a|b|c|d|muted;dashed;area{from,to};tangent_at x0}", "items": {} },
+              "vectors": { "type": "array", "description": "≤12: {to,from? [x,y],label,color a|b|c|d,dashed}", "items": {} },
+              "points": { "type": "array", "description": "≤16: {x,y,label,color a|b|c|d}", "items": {} },
+              "readouts": { "type": "array", "description": "{label,expr,unit?,color a|b|c|d}", "items": {} }
+            },
+            "required": ["title"]
+          }"#).unwrap()),
+        f("show_concept_map",
+          "Mapa conceptual (nodos agrupados, aristas rotuladas, resúmenes al tocar, $..$): preferila a show_diagram para taxonomías y relaciones. No termina el turno.",
+          json!({
+            "type": "object",
+            "properties": {
+              "title": { "type": "string" }, "subtitle": { "type": "string" },
+              "direction": { "type": "string", "enum": ["TB", "LR"] },
+              "nodes": { "type": "array", "description": "2..30: {id, label($..$), summary, group core|concept|example|law|caution}", "items": {} },
+              "edges": { "type": "array", "description": "≤60: {from, to ids, label, dashed}", "items": {} }
+            },
+            "required": ["title", "nodes"]
           })),
         f("show_code",
           "Muestra código (un ejemplo o un ejercicio con código inicial) que el aprendiz puede abrir en su consola para ejecutarlo y modificarlo. Vos no lo ejecutás. No termina el turno.",
@@ -636,6 +665,250 @@ struct ProposeCodeArgs {
 pub const MAX_DIAGRAM_BYTES: usize = 20_000;
 pub const MAX_DEMO_BYTES: usize = 100_000;
 pub const MAX_CODE_BYTES: usize = 50_000;
+pub const MAX_PLOT_BYTES: usize = 30_000;
+pub const MAX_CONCEPT_MAP_BYTES: usize = 30_000;
+
+/// An expression the visual engine can compile: balanced parens, no statement
+/// or JS syntax. The frontend's parser does the full check; this keeps broken
+/// payloads from ever reaching a canvas.
+fn expr_ok(s: &str) -> bool {
+    if s.trim().is_empty() || s.chars().count() > 300 {
+        return false;
+    }
+    const JS_WORDS: [&str; 13] = ["function", "window", "eval", "document", "return", "new", "while", "for", "if", "let", "var", "const", "this"];
+    let mut depth = 0i32;
+    let mut word = String::new();
+    let check_word = |w: &mut String| -> bool {
+        if JS_WORDS.contains(&w.as_str()) {
+            return false;
+        }
+        w.clear();
+        true
+    };
+    for c in s.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            ';' | '=' | '{' | '}' | '[' | ']' | '<' | '>' | '"' | '\'' | '`' | '&' | '|' | '!' | '?' | ':' | '@' | '#' | '$' | '%' | '\\' => return false,
+            _ => {}
+        }
+        if c.is_alphabetic() || c == '_' {
+            word.push(c);
+        } else if !check_word(&mut word) {
+            return false;
+        }
+    }
+    check_word(&mut word) && depth == 0
+}
+
+/// A field that may be a number or an expression string.
+fn expr_field_ok(v: &Value) -> bool {
+    match v {
+        Value::Number(n) => n.as_f64().is_some_and(f64::is_finite),
+        Value::String(s) => expr_ok(s),
+        _ => false,
+    }
+}
+
+fn pair_range_ok(v: Option<&Value>) -> bool {
+    match v {
+        None => true,
+        Some(Value::Array(a)) if a.len() == 2 => a[0].as_f64().zip(a[1].as_f64()).is_some_and(|(x, y)| x.is_finite() && y.is_finite() && x < y),
+        _ => false,
+    }
+}
+
+fn name_ok(s: &str) -> bool {
+    let mut cs = s.chars();
+    matches!(cs.next(), Some(c) if c.is_ascii_alphabetic() || c == '_') && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Real validation for show_plot: the model gets an actionable error and can
+/// fix the spec inside the same turn.
+fn check_plot(v: &Value, bytes: usize) -> Result<String, String> {
+    if bytes > MAX_PLOT_BYTES {
+        return Err(format!("error: el gráfico supera {MAX_PLOT_BYTES} bytes"));
+    }
+    if v["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
+        return Err("error: el gráfico necesita un título".into());
+    }
+    for f in ["x_range", "y_range"] {
+        if !pair_range_ok(v.get(f)) {
+            return Err(format!("error: {f} tiene que ser [min, max] finitos con min < max"));
+        }
+    }
+    let params = v["params"].as_array();
+    let series = v["series"].as_array();
+    let vectors = v["vectors"].as_array();
+    let points = v["points"].as_array();
+    if series.is_none_or(|s| s.is_empty()) && vectors.is_none_or(|s| s.is_empty()) && points.is_none_or(|s| s.is_empty()) {
+        return Err("error: el gráfico necesita al menos una serie, un vector o un punto".into());
+    }
+    if params.is_some_and(|p| p.len() > 6) {
+        return Err("error: hasta 6 parámetros (params)".into());
+    }
+    if series.is_some_and(|s| s.len() > 8) {
+        return Err("error: hasta 8 series".into());
+    }
+    if vectors.is_some_and(|s| s.len() > 12) {
+        return Err("error: hasta 12 vectores".into());
+    }
+    if points.is_some_and(|s| s.len() > 16) {
+        return Err("error: hasta 16 puntos".into());
+    }
+    if let Some(ps) = params {
+        let mut names = HashSet::new();
+        for (i, p) in ps.iter().enumerate() {
+            let name = p["name"].as_str().unwrap_or("");
+            if !name_ok(name) {
+                return Err(format!("error: params[{i}].name no es un identificador válido ([a-zA-Z_][a-zA-Z0-9_]*)"));
+            }
+            if !names.insert(name) {
+                return Err(format!("error: params[{i}].name «{name}» está repetido"));
+            }
+            match (p["min"].as_f64(), p["max"].as_f64()) {
+                (Some(a), Some(b)) if a.is_finite() && b.is_finite() && a < b => {}
+                _ => return Err(format!("error: params[{i}] necesita min < max finitos")),
+            }
+            if p.get("value").is_some_and(|x| x.as_f64().is_none_or(|n| !n.is_finite()))
+                || p.get("step").is_some_and(|x| x.as_f64().is_none_or(|n| !n.is_finite() || n <= 0.0))
+            {
+                return Err(format!("error: params[{i}].value/step tienen que ser números finitos (step > 0)"));
+            }
+        }
+    }
+    let check_exprs = |owner: &str, fields: &[(&str, &Value)]| -> Result<(), String> {
+        for (field, x) in fields {
+            if !expr_field_ok(x) {
+                return Err(format!("error: {owner}.{field} no es un número ni una expresión válida (sin ; = {{ }} ni código JS)"));
+            }
+        }
+        Ok(())
+    };
+    if let Some(ss) = series {
+        for (i, s) in ss.iter().enumerate() {
+            let kind = s["kind"].as_str().unwrap_or("fn");
+            match kind {
+                "fn" => {
+                    if !s["expr"].as_str().is_some_and(expr_ok) {
+                        return Err(format!("error: series[{i}].expr no es una expresión válida (sin ; = {{ }} ni código JS; paréntesis balanceados)"));
+                    }
+                }
+                "parametric" => {
+                    if !s["x_expr"].as_str().is_some_and(expr_ok) || !s["y_expr"].as_str().is_some_and(expr_ok) {
+                        return Err(format!("error: series[{i}] parametric necesita x_expr e y_expr válidas (en t)"));
+                    }
+                }
+                "points" => {
+                    let ok = s["points"].as_array().is_some_and(|p| !p.is_empty() && p.iter().all(|pt| pt.as_array().is_some_and(|c| c.len() == 2 && c.iter().all(|n| n.as_f64().is_some_and(f64::is_finite)))));
+                    if !ok {
+                        return Err(format!("error: series[{i}] points necesita pares [x, y] numéricos"));
+                    }
+                }
+                _ => return Err(format!("error: series[{i}].kind tiene que ser fn, parametric o points")),
+            }
+            let mut extra: Vec<(&str, &Value)> = Vec::new();
+            if let Some(a) = s.get("area") {
+                if let Some(f) = a.get("from") {
+                    extra.push(("area.from", f));
+                }
+                if let Some(t) = a.get("to") {
+                    extra.push(("area.to", t));
+                }
+            }
+            if let Some(t) = s.get("tangent_at") {
+                extra.push(("tangent_at", t));
+            }
+            check_exprs(&format!("series[{i}]"), &extra)?;
+        }
+    }
+    if let Some(vs) = vectors {
+        for (i, v) in vs.iter().enumerate() {
+            let to = v["to"].as_array();
+            if to.is_none_or(|t| t.len() != 2) {
+                return Err(format!("error: vectors[{i}].to tiene que ser [x, y]"));
+            }
+            let mut fields: Vec<(&str, &Value)> = vec![("to[0]", &to.unwrap()[0]), ("to[1]", &to.unwrap()[1])];
+            if let Some(f) = v["from"].as_array() {
+                if f.len() != 2 {
+                    return Err(format!("error: vectors[{i}].from tiene que ser [x, y]"));
+                }
+                fields.push(("from[0]", &f[0]));
+                fields.push(("from[1]", &f[1]));
+            }
+            check_exprs(&format!("vectors[{i}]"), &fields)?;
+        }
+    }
+    if let Some(ps) = points {
+        for (i, p) in ps.iter().enumerate() {
+            check_exprs(&format!("points[{i}]"), &[("x", &p["x"]), ("y", &p["y"])])?;
+        }
+    }
+    if let Some(rs) = v["readouts"].as_array() {
+        for (i, r) in rs.iter().enumerate() {
+            if !r["label"].as_str().is_some_and(|l| !l.trim().is_empty()) || !r["expr"].as_str().is_some_and(expr_ok) {
+                return Err(format!("error: readouts[{i}] necesita label y una expr válida"));
+            }
+        }
+    }
+    Ok("gráfico mostrado al aprendiz".to_string())
+}
+
+/// Real validation for show_concept_map.
+fn check_concept_map(v: &Value, bytes: usize) -> Result<String, String> {
+    if bytes > MAX_CONCEPT_MAP_BYTES {
+        return Err(format!("error: el mapa conceptual supera {MAX_CONCEPT_MAP_BYTES} bytes"));
+    }
+    if v["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
+        return Err("error: el mapa necesita un título".into());
+    }
+    if let Some(d) = v.get("direction").and_then(Value::as_str) {
+        if !["TB", "LR"].contains(&d) {
+            return Err("error: direction tiene que ser TB o LR".into());
+        }
+    }
+    let nodes = v["nodes"].as_array().ok_or("error: el mapa necesita nodes (2 a 30)")?;
+    if !(2..=30).contains(&nodes.len()) {
+        return Err(format!("error: el mapa necesita de 2 a 30 nodos (llegaron {})", nodes.len()));
+    }
+    const GROUPS: [&str; 5] = ["core", "concept", "example", "law", "caution"];
+    let mut ids = HashSet::new();
+    for (i, n) in nodes.iter().enumerate() {
+        let id = n["id"].as_str().unwrap_or("");
+        if id.trim().is_empty() {
+            return Err(format!("error: nodes[{i}].id está vacío"));
+        }
+        if !ids.insert(id) {
+            return Err(format!("error: nodes[{i}].id «{id}» está repetido"));
+        }
+        if n["label"].as_str().is_none_or(|l| l.trim().is_empty()) {
+            return Err(format!("error: nodes[{i}].label está vacío"));
+        }
+        if let Some(g) = n.get("group").and_then(Value::as_str) {
+            if !GROUPS.contains(&g) {
+                return Err(format!("error: nodes[{i}].group tiene que ser uno de: {}", GROUPS.join(", ")));
+            }
+        }
+    }
+    if let Some(edges) = v["edges"].as_array() {
+        if edges.len() > 60 {
+            return Err("error: hasta 60 aristas".into());
+        }
+        for (i, e) in edges.iter().enumerate() {
+            let from = e["from"].as_str().unwrap_or("");
+            let to = e["to"].as_str().unwrap_or("");
+            if !ids.contains(from) || !ids.contains(to) {
+                return Err(format!("error: edges[{i}] une «{from}» → «{to}» pero alguno no existe en nodes"));
+            }
+        }
+    }
+    Ok("mapa conceptual mostrado al aprendiz".to_string())
+}
 
 #[derive(Deserialize)]
 struct DiagramArgs {
@@ -924,8 +1197,8 @@ fn phase_hint(p: Phase) -> &'static str {
 /// specific proposals and `app_status` belong to the chat (chat.md asks for them).
 pub fn definitions_for(phase: Phase) -> Value {
     let keep: &[&str] = match phase {
-        Phase::Chat => &["begin_learning", "recall", "library_search", "library_read", "research", "show_diagram", "show_demo", "show_code", "make_cards", "propose_action", "propose_timetable", "propose_exam", "propose_deck", "propose_practice", "propose_own_problems", "propose_code", "propose_route", "app_status", "ui_command"],
-        Phase::Probe | Phase::Plan | Phase::Teach | Phase::Done => &["ask_question", "record_finding", "recall", "set_phase", "library_search", "library_read", "research", "set_plan", "update_node", "show_diagram", "show_demo", "show_code", "make_cards", "propose_action", "ui_command"],
+        Phase::Chat => &["begin_learning", "recall", "library_search", "library_read", "research", "show_diagram", "show_demo", "show_plot", "show_concept_map", "show_code", "make_cards", "propose_action", "propose_timetable", "propose_exam", "propose_deck", "propose_practice", "propose_own_problems", "propose_code", "propose_route", "app_status", "ui_command"],
+        Phase::Probe | Phase::Plan | Phase::Teach | Phase::Done => &["ask_question", "record_finding", "recall", "set_phase", "library_search", "library_read", "research", "set_plan", "update_node", "show_diagram", "show_demo", "show_plot", "show_concept_map", "show_code", "make_cards", "propose_action", "ui_command"],
     };
     Value::Array(definitions().as_array().unwrap().iter().filter(|d| keep.contains(&d["function"]["name"].as_str().unwrap_or(""))).cloned().collect())
 }
@@ -1099,6 +1372,12 @@ pub fn apply(s: &mut Session, call: &ToolCall) -> Outcome {
                 Ok("demo mostrada al aprendiz".to_string())
             }
         }),
+        "show_plot" => serde_json::from_str::<Value>(&call.function.arguments)
+            .map_err(|e| format!("error: argumentos inválidos ({e})"))
+            .and_then(|v| check_plot(&v, call.function.arguments.len())),
+        "show_concept_map" => serde_json::from_str::<Value>(&call.function.arguments)
+            .map_err(|e| format!("error: argumentos inválidos ({e})"))
+            .and_then(|v| check_concept_map(&v, call.function.arguments.len())),
         other => Err(format!("error: herramienta desconocida '{other}'")),
     };
     Outcome::Result(r.unwrap_or_else(|e| e))
@@ -1608,17 +1887,17 @@ mod tests {
     #[test]
     fn definitions_cover_every_tool() {
         let names: Vec<String> = definitions().as_array().unwrap().iter().map(|d| d["function"]["name"].as_str().unwrap().to_string()).collect();
-        assert_eq!(names, ["ask_question", "record_finding", "set_plan", "update_node", "show_diagram", "show_demo", "show_code", "make_cards", "recall", "library_search", "library_read", "research", "set_phase", "begin_learning", "propose_timetable", "propose_exam", "propose_deck", "propose_practice", "propose_own_problems", "propose_code", "propose_action", "app_status", "ui_command", "propose_route"]);
+        assert_eq!(names, ["ask_question", "record_finding", "set_plan", "update_node", "show_diagram", "show_demo", "show_plot", "show_concept_map", "show_code", "make_cards", "recall", "library_search", "library_read", "research", "set_phase", "begin_learning", "propose_timetable", "propose_exam", "propose_deck", "propose_practice", "propose_own_problems", "propose_code", "propose_action", "app_status", "ui_command", "propose_route"]);
         // AC-201: the method shows one list in every phase (the provider's cache survives the change).
         for p in [Phase::Probe, Phase::Plan, Phase::Done] {
             assert_eq!(definitions_for(p), definitions_for(Phase::Teach), "{p:?} shows the method's list");
         }
         let teach: Vec<String> = definitions_for(Phase::Teach).as_array().unwrap().iter().map(|d| d["function"]["name"].as_str().unwrap().to_string()).collect();
         // AC-186: teaching keeps its tools and the door to every screen; the chat's proposals stay in the chat.
-        assert_eq!(teach, ["ask_question", "record_finding", "set_plan", "update_node", "show_diagram", "show_demo", "show_code", "make_cards", "recall", "library_search", "library_read", "research", "set_phase", "propose_action", "ui_command"]);
+        assert_eq!(teach, ["ask_question", "record_finding", "set_plan", "update_node", "show_diagram", "show_demo", "show_plot", "show_concept_map", "show_code", "make_cards", "recall", "library_search", "library_read", "research", "set_phase", "propose_action", "ui_command"]);
         assert_eq!(definitions_for(Phase::Done), definitions_for(Phase::Teach));
         let chat: Vec<String> = definitions_for(Phase::Chat).as_array().unwrap().iter().map(|d| d["function"]["name"].as_str().unwrap().to_string()).collect();
-        assert_eq!(chat, ["show_diagram", "show_demo", "show_code", "make_cards", "recall", "library_search", "library_read", "research", "begin_learning", "propose_timetable", "propose_exam", "propose_deck", "propose_practice", "propose_own_problems", "propose_code", "propose_action", "app_status", "ui_command", "propose_route"]);
+        assert_eq!(chat, ["show_diagram", "show_demo", "show_plot", "show_concept_map", "show_code", "make_cards", "recall", "library_search", "library_read", "research", "begin_learning", "propose_timetable", "propose_exam", "propose_deck", "propose_practice", "propose_own_problems", "propose_code", "propose_action", "app_status", "ui_command", "propose_route"]);
         assert!(!chat.contains(&"ask_question".to_string()) && !chat.contains(&"set_phase".to_string()), "the method's tools wait for begin_learning");
     }
 
@@ -1834,5 +2113,82 @@ mod tests {
         // Through apply, the model gets the same line.
         let mut s = Session::new_chat("hola");
         assert!(matches!(apply(&mut s, &call("ui_command", json!({ "command": "pomodoro_pause" }))), Outcome::Result(r) if r == "ejecutado: pomodoro en pausa"));
+    }
+
+    #[test]
+    fn show_plot_is_checked_before_it_reaches_the_canvas() {
+        let res = |a: Value| match apply(&mut Session::new_chat("hola"), &call("show_plot", a)) {
+            Outcome::Result(r) => r,
+            _ => unreachable!(),
+        };
+        let ok = res(json!({
+            "title": "Senos",
+            "params": [{ "name": "a", "min": 0, "max": 4, "value": 1 }, { "name": "theta", "min": -1, "max": 1, "step": 0.1, "value": 0 }],
+            "series": [
+                { "expr": "a * sin(x) + theta", "label": "a\\sin x" },
+                { "kind": "parametric", "x_expr": "cos(t)", "y_expr": "sin(t)", "t_range": [0, 6.28] },
+                { "kind": "points", "points": [[0, 0], [1, 2]] },
+                { "expr": "x^2", "area": { "from": "a", "to": 2 }, "tangent_at": "a" }
+            ],
+            "vectors": [{ "to": ["a * cos(theta)", "a * sin(theta)"] }],
+            "points": [{ "x": "a", "y": "a^2" }],
+            "readouts": [{ "label": "Pendiente", "expr": "a" }]
+        }));
+        assert_eq!(ok, "gráfico mostrado al aprendiz");
+
+        for (bad, why) in [
+            (json!({ "title": " " }), "título"),
+            (json!({ "title": "T" }), "al menos una serie"),
+            (json!({ "title": "T", "series": [{ "expr": "x" }], "x_range": [2, -2] }), "x_range"),
+            (json!({ "title": "T", "series": [{ "expr": "x" }], "y_range": [0, 0] }), "y_range"),
+            (json!({ "title": "T", "series": [{ "expr": "sin(x" }] }), "series[0].expr"),
+            (json!({ "title": "T", "series": [{ "expr": "x; alert(1)" }] }), "series[0].expr"),
+            (json!({ "title": "T", "series": [{ "expr": "eval(1)" }] }), "series[0].expr"),
+            (json!({ "title": "T", "series": [{ "kind": "parametric", "x_expr": "cos(t)" }] }), "x_expr e y_expr"),
+            (json!({ "title": "T", "series": [{ "expr": "x" }], "params": [{ "name": "0a", "min": 0, "max": 1, "value": 0 }] }), "identificador"),
+            (json!({ "title": "T", "series": [{ "expr": "x" }], "params": [{ "name": "a", "min": 5, "max": 1, "value": 3 }] }), "min < max"),
+            (json!({ "title": "T", "vectors": [{ "to": ["x", "window.alert(1)"] }] }), "to[1]"),
+        ] {
+            let r = res(bad.clone());
+            assert!(r.starts_with("error:") && r.contains(why), "{bad}: {r}");
+        }
+        let too_many = res(json!({ "title": "T", "series": (0..9).map(|_| json!({ "expr": "x" })).collect::<Vec<_>>() }));
+        assert!(too_many.contains("hasta 8 series"), "{too_many}");
+        let huge = res(json!({ "title": "T", "series": [{ "expr": "x".repeat(MAX_PLOT_BYTES) }] }));
+        assert!(huge.contains("supera"), "{huge}");
+    }
+
+    #[test]
+    fn show_concept_map_is_checked_before_it_reaches_the_layout() {
+        let res = |a: Value| match apply(&mut Session::new_chat("hola"), &call("show_concept_map", a)) {
+            Outcome::Result(r) => r,
+            _ => unreachable!(),
+        };
+        let ok = res(json!({
+            "title": "Derivadas",
+            "direction": "LR",
+            "nodes": [
+                { "id": "lim", "label": "Límite", "group": "core" },
+                { "id": "der", "label": "Derivada $f'(x)$", "summary": "pendiente local", "group": "law" },
+                { "id": "tan", "label": "Tangente", "group": "example" }
+            ],
+            "edges": [{ "from": "lim", "to": "der", "label": "define" }, { "from": "der", "to": "tan", "dashed": true }]
+        }));
+        assert_eq!(ok, "mapa conceptual mostrado al aprendiz");
+
+        for (bad, why) in [
+            (json!({ "title": "", "nodes": [{ "id": "a", "label": "A" }, { "id": "b", "label": "B" }] }), "título"),
+            (json!({ "title": "T", "nodes": [{ "id": "a", "label": "A" }] }), "2 a 30"),
+            (json!({ "title": "T", "nodes": [{ "id": "a", "label": "A" }, { "id": "a", "label": "B" }] }), "repetido"),
+            (json!({ "title": "T", "nodes": [{ "id": "a", "label": " " }, { "id": "b", "label": "B" }] }), "label está vacío"),
+            (json!({ "title": "T", "nodes": [{ "id": "a", "label": "A" }, { "id": "b", "label": "B" }], "direction": "XY" }), "direction"),
+            (json!({ "title": "T", "nodes": [{ "id": "a", "label": "A", "group": "raro" }, { "id": "b", "label": "B" }] }), "group"),
+            (json!({ "title": "T", "nodes": [{ "id": "a", "label": "A" }, { "id": "b", "label": "B" }], "edges": [{ "from": "a", "to": "z" }] }), "no existe"),
+        ] {
+            let r = res(bad.clone());
+            assert!(r.starts_with("error:") && r.contains(why), "{bad}: {r}");
+        }
+        let many_edges = res(json!({ "title": "T", "nodes": [{ "id": "a", "label": "A" }, { "id": "b", "label": "B" }], "edges": (0..61).map(|_| json!({ "from": "a", "to": "b" })).collect::<Vec<_>>() }));
+        assert!(many_edges.contains("hasta 60"), "{many_edges}");
     }
 }

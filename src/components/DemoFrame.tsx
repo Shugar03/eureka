@@ -5,7 +5,8 @@
 //
 // Two views of the same demo: a compact card in the chat (DemoFrame) and a docked
 // panel on the right (DemoPane) that replaces the plan while it is open.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { eurekaKit } from "../lib/demoKit";
 
 export const DEMO_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
 
@@ -22,9 +23,61 @@ const MEASURE_SCRIPT =
   "addEventListener('load',s);addEventListener('resize',s);if(window.ResizeObserver)new ResizeObserver(s).observe(document.documentElement)})()</script>";
 
 export function withCsp(html: string, measure = false): string {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${DEMO_CSP}">${measure ? MEASURE_SCRIPT : ""}`;
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${DEMO_CSP}">${eurekaKit()}${measure ? MEASURE_SCRIPT : ""}`;
   // Before anything else, so no earlier tag can load before the policy applies.
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${meta}`) : `${meta}${html}`;
+}
+
+/**
+ * The host side of the kit: tells the iframe to pause its rAF loops while it is
+ * off-screen or the tab is hidden, and surfaces runtime errors the demo
+ * reported. Returns the last error the demo posted (null while it behaves).
+ */
+function useDemoChannel(frame: RefObject<HTMLIFrameElement | null>, box: RefObject<HTMLElement | null>, html: string): string | null {
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setError(null), [html]);
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow) return;
+      const d = e.data as { eureka?: string; message?: unknown } | null;
+      if (d?.eureka === "demo-error") setError(typeof d.message === "string" && d.message.trim() ? d.message : "la demo tuvo un error");
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, [frame]);
+  useEffect(() => {
+    const el = box.current;
+    const win = () => frame.current?.contentWindow;
+    const send = (paused: boolean) => win()?.postMessage({ eureka: "demo-pause", paused }, "*");
+    const visible = () => send(document.hidden || !inView.current);
+    const inView = { current: true };
+    const io = typeof IntersectionObserver !== "undefined" && el ? new IntersectionObserver((entries) => {
+      inView.current = entries.some((en) => en.isIntersecting);
+      visible();
+    }) : null;
+    io?.observe(el as Element);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      io?.disconnect();
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [frame, box, html]);
+  return error;
+}
+
+/** The quiet error line a broken demo leaves under its frame. */
+function DemoError({ message }: { message: string | null }) {
+  const [open, setOpen] = useState(false);
+  if (!message) return null;
+  return (
+    <p className="demo-error small" role="status">
+      <span>La demo tuvo un problema y puede no estar completa.</span>{" "}
+      <button type="button" className="link small" onClick={() => setOpen((o) => !o)}>
+        {open ? "Ocultar detalle" : "Ver detalle"}
+      </button>
+      {open && <code className="demo-error-detail">{message}</code>}
+    </p>
+  );
 }
 
 /** AC-175: a bright demo can be shown with inverted colors; the choice is remembered on this device. */
@@ -91,8 +144,11 @@ export function usePaneWidth(): [number, (w: number) => void] {
 /** The demo in the chat: live, small, with a way to open it in the panel. */
 export function DemoFrame({ title, html, opened = false, onOpen, onClose }: { title: string; html: string; opened?: boolean; onOpen?: () => void; onClose?: () => void }) {
   const [inverted, toggleInvert] = useInvert();
+  const box = useRef<HTMLElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const demoError = useDemoChannel(frame, box, html);
   return (
-    <figure className={`visual ${opened ? "is-opened" : ""}`} aria-label={`Demo: ${title}`} data-testid="demo">
+    <figure ref={box} className={`visual ${opened ? "is-opened" : ""}`} aria-label={`Demo: ${title}`} data-testid="demo">
       <figcaption className="visual-title">
         <span>{title}</span>
         <span className="row">
@@ -117,7 +173,10 @@ export function DemoFrame({ title, html, opened = false, onOpen, onClose }: { ti
       {opened ? (
         <p className="muted small demo-opened">Esta demo está abierta en el panel de la derecha.</p>
       ) : (
-        <iframe className={`demo-frame ${inverted ? "is-inverted" : ""}`} title={title} sandbox="allow-scripts" srcDoc={withCsp(html)} referrerPolicy="no-referrer" />
+        <>
+          <iframe ref={frame} className={`demo-frame ${inverted ? "is-inverted" : ""}`} title={title} sandbox="allow-scripts" srcDoc={withCsp(html)} referrerPolicy="no-referrer" />
+          <DemoError message={demoError} />
+        </>
       )}
     </figure>
   );
@@ -141,6 +200,8 @@ export function DemoPane({ title, html, width, onWidth, onClose, children }: { t
   const [maximized, setMaximized] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  const aside = useRef<HTMLElement>(null);
+  const demoError = useDemoChannel(frame, aside, html);
   const [view, setView] = useState({ w: 0, h: 0 });
   // The size the demo reported at the current layout width; null until its report arrives.
   const [measured, setMeasured] = useState<{ w: number; h: number } | null>(null);
@@ -257,7 +318,7 @@ export function DemoPane({ title, html, width, onWidth, onClose, children }: { t
 
   const cls = `demo-frame ${inverted ? "is-inverted" : ""}`;
   return (
-    <aside className={`demo-pane ${maximized ? "is-max" : ""}`} aria-label={`Demo: ${title}`} data-testid="demo-pane">
+    <aside ref={aside} className={`demo-pane ${maximized ? "is-max" : ""}`} aria-label={`Demo: ${title}`} data-testid="demo-pane">
       {!maximized && (
         <div className="pane-grip" role="separator" aria-orientation="vertical" aria-label="Cambiar el ancho del panel" aria-valuenow={width} aria-valuemin={PANE_MIN} aria-valuemax={PANE_MAX} tabIndex={0} onPointerDown={startDrag} onKeyDown={gripKey} />
       )}
@@ -292,6 +353,68 @@ export function DemoPane({ title, html, width, onWidth, onClose, children }: { t
           <iframe ref={frame} className={`${cls} is-real`} title={title} sandbox="allow-scripts" srcDoc={withCsp(html)} referrerPolicy="no-referrer" />
         )}
       </div>
+      <DemoError message={demoError} />
+    </aside>
+  );
+}
+
+/**
+ * The docked panel for native visuals (plots, concept maps): the same shell as
+ * DemoPane — draggable edge, fit/maximize/close — with live content inside.
+ */
+export function VisualPane({ title, width, onWidth, onClose, nav, children }: { title: string; width: number; onWidth: (w: number) => void; onClose: () => void; nav?: ReactNode; children?: ReactNode }) {
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!maximized) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMaximized(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [maximized]);
+
+  const startDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = width;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => onWidth(clamp(startW + (startX - ev.clientX), PANE_MIN, Math.min(PANE_MAX, window.innerWidth * 0.7)));
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  };
+  const gripKey = (e: ReactKeyboardEvent) => {
+    if (e.key === "ArrowLeft") onWidth(width + 24);
+    else if (e.key === "ArrowRight") onWidth(width - 24);
+  };
+
+  return (
+    <aside className={`demo-pane visual-pane ${maximized ? "is-max" : ""}`} aria-label={title} data-testid="visual-pane">
+      {!maximized && (
+        <div className="pane-grip" role="separator" aria-orientation="vertical" aria-label="Cambiar el ancho del panel" aria-valuenow={width} aria-valuemin={PANE_MIN} aria-valuemax={PANE_MAX} tabIndex={0} onPointerDown={startDrag} onKeyDown={gripKey} />
+      )}
+      {!maximized && nav}
+      <header className="pane-head">
+        <span className="pane-title" title={title}>
+          {title}
+        </span>
+        <span className="row">
+          <button type="button" className="btn ghost small" aria-pressed={maximized} onClick={() => setMaximized((m) => !m)}>
+            {maximized ? "Restaurar (Esc)" : "Maximizar"}
+          </button>
+          {!maximized && (
+            <button type="button" className="btn ghost small" onClick={onClose}>
+              Cerrar panel
+            </button>
+          )}
+        </span>
+      </header>
+      <div className="pane-stage visual-pane-stage">{children}</div>
     </aside>
   );
 }

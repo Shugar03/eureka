@@ -4,6 +4,8 @@ import { DEMO_CSP, DemoFrame, DemoPane, withCsp } from "./DemoFrame";
 import { ResearchCard } from "./ResearchCard";
 import { Diagram } from "./Diagram";
 import { buildTranscript } from "../lib/transcript";
+import { PlotView, mathHtml } from "./visuals/PlotView";
+import { ConceptMapView } from "./visuals/ConceptMapView";
 import type { Session } from "../types";
 
 describe("DemoFrame in the chat", () => {
@@ -176,5 +178,127 @@ describe("transcript visual and research items", () => {
     expect(items.map((i) => i.kind)).toEqual(["diagram", "demo", "research"]);
     const r = items[2];
     expect(r.kind === "research" && r.result?.summary).toBe("s");
+  });
+});
+
+describe("withCsp + Eureka Visual Kit", () => {
+  it("injects theme variables and the Eureka SDK after the CSP meta", () => {
+    const doc = withCsp("<p>x</p>");
+    expect(doc.startsWith('<meta http-equiv="Content-Security-Policy"')).toBe(true);
+    expect(doc.indexOf("Content-Security-Policy")).toBeLessThan(doc.indexOf("data-eureka-kit"));
+    expect(doc).toContain("--viz-a");
+    expect(doc).toContain("window.Eureka");
+    expect(doc).toContain("Eureka.fitCanvas");
+    expect(doc).toContain("demo-error");
+    expect(doc).toContain("demo-pause");
+    // Still no network primitives anywhere.
+    for (const net of ["fetch", "XMLHttpRequest", "WebSocket", "sendBeacon"]) expect(doc).not.toContain(net);
+  });
+});
+
+describe("PlotView", () => {
+  const spec = {
+    title: "Onda",
+    x_range: [-6, 6] as [number, number],
+    y_range: [-4, 4] as [number, number],
+    params: [{ name: "a", label: "a", min: 0, max: 4, value: 2 }],
+    series: [{ expr: "a * sin(x)", label: "a\sin x", area: { from: 0, to: "a" }, tangent_at: 1 }],
+    readouts: [{ label: "Amplitud", expr: "a" }],
+  };
+
+  it("renders the card with slider, legend, readout and controls without crashing in jsdom", () => {
+    render(<PlotView spec={spec} />);
+    expect(screen.getByTestId("plot")).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "a" })).toBeInTheDocument();
+    expect(screen.getByText("Amplitud")).toBeInTheDocument();
+    expect(screen.getByText("Restablecer vista")).toBeInTheDocument();
+  });
+
+  it("survives a broken series and offers the panel", () => {
+    const onOpen = vi.fn();
+    render(<PlotView spec={{ ...spec, series: [{ expr: "x +" }] } as never} onOpen={onOpen} />);
+    expect(screen.getByTestId("plot")).toBeInTheDocument();
+    expect(screen.getByText(/Serie 1:/)).toBeInTheDocument();
+  });
+
+  it("shows the opened placeholder instead of a second canvas", () => {
+    render(<PlotView spec={spec} opened onClose={vi.fn()} />);
+    expect(screen.getByText(/abierto en el panel/)).toBeInTheDocument();
+    expect(document.querySelector("canvas")).toBeNull();
+  });
+});
+
+describe("mathHtml", () => {
+  it("keeps plain text around $...$ segments and renders only the math with KaTeX", () => {
+    const html = mathHtml("Derivada $f'(x)$");
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(doc.body.textContent).toContain("Derivada");
+    expect(doc.querySelector(".katex")).not.toBeNull();
+    const outside = [...doc.body.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("");
+    expect(outside).toContain("Derivada ");
+  });
+
+  it("escapes HTML in the plain parts", () => {
+    expect(mathHtml("<b>$x$</b>")).toContain("&lt;b&gt;");
+  });
+});
+
+describe("ConceptMapView", () => {
+  const spec = {
+    title: "Derivada",
+    nodes: [
+      { id: "lim", label: "Límite", group: "core" as const },
+      { id: "der", label: "Derivada", summary: "La pendiente local.", group: "law" as const },
+    ],
+    edges: [{ from: "lim", to: "der", label: "define" }],
+  };
+
+  it("lays out nodes and edges, and inspects a node on click", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const onAsk = vi.fn();
+    render(<ConceptMapView spec={spec} onAskConcept={onAsk} />);
+    expect(screen.getByTestId("concept-map")).toBeInTheDocument();
+    const node = screen.getByRole("button", { name: "Derivada" });
+    await userEvent.click(node);
+    expect(screen.getByTestId("cmap-inspector")).toHaveTextContent("La pendiente local.");
+    expect(screen.getByTestId("cmap-inspector")).toHaveTextContent("Depende de: Límite");
+    await userEvent.click(screen.getByRole("button", { name: "Preguntar por este concepto" }));
+    expect(onAsk).toHaveBeenCalledWith("Derivada");
+    await userEvent.keyboard("{Escape}");
+  });
+
+  it("selects a node with the keyboard", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    render(<ConceptMapView spec={spec} />);
+    screen.getByRole("button", { name: "Límite" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByTestId("cmap-inspector")).toHaveTextContent("Conecta con: Derivada");
+  });
+});
+
+describe("transcript show_plot / show_concept_map", () => {
+  const call = (id: string, name: string, args: unknown) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
+  const session = (messages: Session["messages"]): Session => ({
+    id: "s", title: "t", goal: "g", phase: "teach", created_at: "", updated_at: "", findings: [], plan: [], pending_question: null, messages,
+  });
+
+  it("maps valid specs to items and skips failed or invalid ones", () => {
+    const items = buildTranscript(
+      session([
+        {
+          role: "assistant",
+          tool_calls: [
+            call("p", "show_plot", { title: "P", series: [{ expr: "x^2" }] }),
+            call("m", "show_concept_map", { title: "M", nodes: [{ id: "a", label: "A" }, { id: "b", label: "B" }], edges: [] }),
+            call("bad", "show_plot", { title: "X", series: [{ expr: "x" }] }),
+            call("junk", "show_concept_map", { nodes: [] }),
+          ],
+        },
+        { role: "tool", tool_call_id: "bad", content: "error: el gráfico necesita un título" },
+      ]),
+    );
+    expect(items.map((i) => i.kind)).toEqual(["plot", "conceptMap"]);
+    expect(items[0].kind === "plot" && items[0].spec.title).toBe("P");
+    expect(items[1].kind === "conceptMap" && items[1].spec.nodes).toHaveLength(2);
   });
 });

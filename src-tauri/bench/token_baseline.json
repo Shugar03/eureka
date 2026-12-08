@@ -7,19 +7,19 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4412,
-          "tools": 4060,
+          "system": 4580,
+          "tools": 4611,
           "history": 16,
           "state": 118,
-          "total": 8606
+          "total": 9325
         }
       ],
       "turn": {
-        "system": 4412,
-        "tools": 4060,
+        "system": 4580,
+        "tools": 4611,
         "history": 16,
         "state": 118,
-        "total": 8606
+        "total": 9325
       },
       "cached_prefix": 0
     },
@@ -31,28 +31,28 @@
       "calls": 2,
       "per_call": [
         {
-          "system": 4412,
-          "tools": 4060,
+          "system": 4580,
+          "tools": 4611,
           "history": 67,
           "state": 118,
-          "total": 8657
+          "total": 9376
         },
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 158,
           "state": 66,
-          "total": 7561
+          "total": 8267
         }
       ],
       "turn": {
-        "system": 8634,
-        "tools": 7175,
+        "system": 8957,
+        "tools": 8277,
         "history": 225,
         "state": 184,
-        "total": 16218
+        "total": 17643
       },
-      "cached_prefix": 8488
+      "cached_prefix": 9207
     },
     "03-diagnostico": {
       "phases": [
@@ -61,21 +61,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 281,
           "state": 66,
-          "total": 7684
+          "total": 8390
         }
       ],
       "turn": {
-        "system": 4222,
-        "tools": 3115,
+        "system": 4377,
+        "tools": 3666,
         "history": 281,
         "state": 66,
-        "total": 7684
+        "total": 8390
       },
-      "cached_prefix": 7495
+      "cached_prefix": 8201
     },
     "04-diagnostico-a-plan": {
       "phases": [
@@ -85,28 +85,28 @@
       "calls": 2,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 502,
           "state": 78,
-          "total": 7917
+          "total": 8623
         },
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 650,
           "state": 98,
-          "total": 8085
+          "total": 8791
         }
       ],
       "turn": {
-        "system": 8444,
-        "tools": 6230,
+        "system": 8754,
+        "tools": 7332,
         "history": 1152,
         "state": 176,
-        "total": 16002
+        "total": 17414
       },
-      "cached_prefix": 15457
+      "cached_prefix": 16869
     },
     "05-ensenar-diagrama-demo": {
       "phases": [
@@ -116,28 +116,28 @@
       "calls": 2,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 967,
           "state": 236,
-          "total": 8540
+          "total": 9246
         },
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 1046,
           "state": 236,
-          "total": 8619
+          "total": 9325
         }
       ],
       "turn": {
-        "system": 8444,
-        "tools": 6230,
+        "system": 8754,
+        "tools": 7332,
         "history": 2013,
         "state": 472,
-        "total": 17159
+        "total": 18571
       },
-      "cached_prefix": 16291
+      "cached_prefix": 17703
     },
     "06-ensenar-chequeo": {
       "phases": [
@@ -146,21 +146,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 1381,
           "state": 236,
-          "total": 8954
+          "total": 9660
         }
       ],
       "turn": {
-        "system": 4222,
-        "tools": 3115,
+        "system": 4377,
+        "tools": 3666,
         "history": 1381,
         "state": 236,
-        "total": 8954
+        "total": 9660
       },
-      "cached_prefix": 8383
+      "cached_prefix": 9089
     },
     "07-ensenar-a-cierre": {
       "phases": [
@@ -170,28 +170,28 @@
       "calls": 2,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 1637,
           "state": 237,
-          "total": 9211
+          "total": 9917
         },
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 1855,
           "state": 235,
-          "total": 9427
+          "total": 10133
         }
       ],
       "turn": {
-        "system": 8444,
-        "tools": 6230,
+        "system": 8754,
+        "tools": 7332,
         "history": 3492,
         "state": 472,
-        "total": 18638
+        "total": 20050
       },
-      "cached_prefix": 17692
+      "cached_prefix": 19104
     },
     "08-cierre": {
       "phases": [
@@ -200,21 +200,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 1900,
           "state": 235,
-          "total": 9472
+          "total": 10178
         }
       ],
       "turn": {
-        "system": 4222,
-        "tools": 3115,
+        "system": 4377,
+        "tools": 3666,
         "history": 1900,
         "state": 235,
-        "total": 9472
+        "total": 10178
       },
-      "cached_prefix": 9192
+      "cached_prefix": 9898
     },
     "09-memoria-en-segundo-plano": {
       "phases": [
@@ -277,21 +277,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 32430,
           "state": 180,
-          "total": 39947
+          "total": 40653
         }
       ],
       "turn": {
-        "system": 4222,
-        "tools": 3115,
+        "system": 4377,
+        "tools": 3666,
         "history": 32430,
         "state": 180,
-        "total": 39947
+        "total": 40653
       },
-      "cached_prefix": 7337
+      "cached_prefix": 8043
     },
     "12-sesion-larga-b": {
       "phases": [
@@ -300,21 +300,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 21748,
           "state": 180,
-          "total": 29265
+          "total": 29971
         }
       ],
       "turn": {
-        "system": 4222,
-        "tools": 3115,
+        "system": 4377,
+        "tools": 3666,
         "history": 21748,
         "state": 180,
-        "total": 29265
+        "total": 29971
       },
-      "cached_prefix": 7353
+      "cached_prefix": 8059
     },
     "13-sesion-larga-c": {
       "phases": [
@@ -323,21 +323,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 22031,
           "state": 180,
-          "total": 29548
+          "total": 30254
         }
       ],
       "turn": {
-        "system": 4222,
-        "tools": 3115,
+        "system": 4377,
+        "tools": 3666,
         "history": 22031,
         "state": 180,
-        "total": 29548
+        "total": 30254
       },
-      "cached_prefix": 29085
+      "cached_prefix": 29791
     },
     "14-sesion-larga-d": {
       "phases": [
@@ -346,21 +346,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 22314,
           "state": 180,
-          "total": 29831
+          "total": 30537
         }
       ],
       "turn": {
-        "system": 4222,
-        "tools": 3115,
+        "system": 4377,
+        "tools": 3666,
         "history": 22314,
         "state": 180,
-        "total": 29831
+        "total": 30537
       },
-      "cached_prefix": 29368
+      "cached_prefix": 30074
     },
     "15-sesion-larga-e": {
       "phases": [
@@ -369,21 +369,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 22597,
           "state": 180,
-          "total": 30114
+          "total": 30820
         }
       ],
       "turn": {
-        "system": 4222,
-        "tools": 3115,
+        "system": 4377,
+        "tools": 3666,
         "history": 22597,
         "state": 180,
-        "total": 30114
+        "total": 30820
       },
-      "cached_prefix": 29651
+      "cached_prefix": 30357
     },
     "16-sesion-larga-f": {
       "phases": [
@@ -392,28 +392,28 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4222,
-          "tools": 3115,
+          "system": 4377,
+          "tools": 3666,
           "history": 22880,
           "state": 180,
-          "total": 30397
+          "total": 31103
         }
       ],
       "turn": {
-        "system": 4222,
-        "tools": 3115,
+        "system": 4377,
+        "tools": 3666,
         "history": 22880,
         "state": 180,
-        "total": 30397
+        "total": 31103
       },
-      "cached_prefix": 29934
+      "cached_prefix": 30640
     }
   },
   "tools": {
     "app_status": 86,
     "ask_question": 629,
     "begin_learning": 179,
-    "library_read": 78,
+    "library_read": 76,
     "library_search": 128,
     "make_cards": 163,
     "propose_action": 419,
@@ -430,16 +430,18 @@
     "set_phase": 68,
     "set_plan": 137,
     "show_code": 181,
-    "show_demo": 161,
+    "show_concept_map": 169,
+    "show_demo": 173,
     "show_diagram": 87,
-    "ui_command": 565,
+    "show_plot": 417,
+    "ui_command": 522,
     "update_node": 75
   },
   "prompts": {
     "academic_parse": 581,
     "cards_generate": 280,
     "career_parse": 384,
-    "chat": 2089,
+    "chat": 2124,
     "class_notes": 336,
     "code_exercise": 622,
     "code_explain": 193,
@@ -469,9 +471,9 @@
     "remember_session": 344,
     "research": 240,
     "route_plan": 650,
-    "shared": 2321,
+    "shared": 2454,
     "summarize_history": 248,
-    "teach": 777,
+    "teach": 799,
     "vision_transcribe": 211
   }
 }

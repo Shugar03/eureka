@@ -58,6 +58,18 @@ pub fn compact(messages: &[Msg]) -> Vec<Msg> {
                     let changed = match c.function.name.as_str() {
                         "show_demo" => stub(&mut args, "html", "demo ya mostrada"),
                         "show_diagram" => stub(&mut args, "mermaid", "diagrama ya mostrado"),
+                        // The spec is one JSON object: stub the whole payload, keep the title.
+                        "show_plot" | "show_concept_map" => {
+                            if args.get("omitido").is_none() {
+                                let what = if c.function.name == "show_plot" { "gráfico ya mostrado" } else { "mapa conceptual ya mostrado" };
+                                let title = args["title"].as_str().unwrap_or("").to_string();
+                                let k = kb(&c.function.arguments);
+                                args = serde_json::json!({ "title": title, "omitido": format!("[omitido: {what}, {k}]") });
+                                true
+                            } else {
+                                false
+                            }
+                        }
                         "show_code" => {
                             let code = args["code"].as_str().unwrap_or("").to_string();
                             let lines: Vec<&str> = code.lines().collect();
@@ -354,6 +366,28 @@ mod tests {
         if da == db {
             assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b[..a.len()]).unwrap());
         }
+    }
+
+    #[test]
+    fn plots_and_maps_are_stubbed_keeping_the_title() {
+        let msgs = vec![
+            Msg::user("Quiero entender: derivadas", None),
+            assistant(vec![
+                call("p1", "show_plot", json!({ "title": "Senos", "series": [{ "expr": "a * sin(x)", "pad": "x".repeat(4000) }] })),
+                call("m1", "show_concept_map", json!({ "title": "Mapa", "nodes": [{ "id": "a", "label": "A".repeat(2000) }, { "id": "b", "label": "B" }] })),
+            ]),
+            Msg::tool("p1", "gráfico mostrado", None),
+            Msg::tool("m1", "mapa conceptual mostrado", None),
+            Msg::user("sigo", None),
+        ];
+        let out = compact(&msgs);
+        let plot: Value = serde_json::from_str(&out[1].tool_calls.as_ref().unwrap()[0].function.arguments).unwrap();
+        assert_eq!(plot["title"], "Senos");
+        assert!(plot["omitido"].as_str().unwrap().starts_with("[omitido: gráfico ya mostrado"));
+        let map: Value = serde_json::from_str(&out[1].tool_calls.as_ref().unwrap()[1].function.arguments).unwrap();
+        assert_eq!(map["title"], "Mapa");
+        assert!(map["omitido"].as_str().unwrap().contains("mapa conceptual ya mostrado"));
+        assert!(estimate_tokens(&out) < estimate_tokens(&msgs));
     }
 
     #[test]

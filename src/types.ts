@@ -1322,3 +1322,6 @@ export interface FolderPlanMeta {
   error?: string | null;
   kept?: string[];
 }
+
+// Visual engine specs live in lib/visualSpecs; re-exported for convenience.
+export type { PlotSpec, PlotParam, PlotSeries, PlotVector, PlotPoint, PlotReadout, ConceptMapSpec, ConceptNode, ConceptEdge } from "./lib/visualSpecs";

@@ -3,7 +3,8 @@ import { parseProposal } from "./academic";
 import { parseExamProposal } from "./examChat";
 import { uiCommandLabel } from "./uiControl";
 import { parseCodeProposal, parseDeckProposal, parseOwnProposal, parsePracticeProposal } from "./proposals";
-import type { AnswerMeta, CodeProposal, DeckProposal, OwnProposal, PracticeProposal, ExamProposal, RouteProposal, FolderMeta, FolderPlanMeta, Level, NodeStatus, Phase, Proposal, ProposedAction, QuestionArgs, ResearchMeta, Session, Lang } from "../types";
+import type { AnswerMeta, CodeProposal, DeckProposal, OwnProposal, PracticeProposal, ExamProposal, RouteProposal, FolderMeta, FolderPlanMeta, Level, NodeStatus, Phase, Proposal, ProposedAction, QuestionArgs, ResearchMeta, Session, Lang, PlotSpec, ConceptMapSpec } from "../types";
+import { parseConceptMapSpec, parsePlotSpec } from "./visualSpecs";
 
 import { LANG_IDS } from "./code";
 
@@ -14,6 +15,8 @@ export type Item =
   | { kind: "event"; key: string; label: string }
   | { kind: "diagram"; key: string; title: string; code: string }
   | { kind: "demo"; key: string; title: string; html: string }
+  | { kind: "plot"; key: string; spec: PlotSpec }
+  | { kind: "conceptMap"; key: string; spec: ConceptMapSpec }
   | { kind: "code"; key: string; title: string; lang: Lang; code: string; task: string }
   | { kind: "research"; key: string; question: string; result: ResearchMeta | null }
   | { kind: "action"; key: string; action: ProposedAction }
@@ -180,6 +183,11 @@ export function buildTranscript(s: Session): Item[] {
           if (!a?.title) continue;
           if (c.function.name === "show_diagram" && a.mermaid) items.push({ kind: "diagram", key: c.id, title: a.title, code: a.mermaid });
           if (c.function.name === "show_demo" && a.html) items.push({ kind: "demo", key: c.id, title: a.title, html: a.html });
+        } else if (c.function.name === "show_plot" || c.function.name === "show_concept_map") {
+          // The backend rejects bad specs; the tolerant parser is the second line.
+          if (failed.has(c.id)) continue;
+          const spec = c.function.name === "show_plot" ? parsePlotSpec(c.function.arguments) : parseConceptMapSpec(c.function.arguments);
+          if (spec) items.push(c.function.name === "show_plot" ? { kind: "plot", key: c.id, spec: spec as PlotSpec } : { kind: "conceptMap", key: c.id, spec: spec as ConceptMapSpec });
         } else if (c.function.name === "show_code") {
           const a = safeJson<{ title?: string; language?: Lang; code?: string; task?: string }>(c.function.arguments);
           if (a?.title && a.code && a.language && LANG_IDS.includes(a.language)) items.push({ kind: "code", key: c.id, title: a.title, lang: a.language, code: a.code, task: a.task ?? "" });

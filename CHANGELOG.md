@@ -4,6 +4,11 @@ Lo que cambia en cada versión de Eureka, de la más nueva a la más vieja. El f
 
 ## Sin publicar
 
+### Nuevo
+- **Gráficos matemáticos y físicos interactivos (`show_plot`):** curvas, paramétricas, tangentes con pendiente, áreas de integrales, vectores y sliders en Canvas HiDPI con KaTeX, zoom/pan y panel lateral.
+- **Mapas conceptuales interactivos (`show_concept_map`):** nodos con fórmulas KaTeX y grupos semánticos, zoom/pan, inspector al tocar un concepto y botón para preguntarle al profesor.
+- **Eureka Visual Kit para simulaciones y diagramas:** las demos y diagramas Mermaid heredan el tema real (claro/oscuro), las animaciones se pausan fuera de pantalla, se reportan errores de runtime y los bloques `eureka-plot`/`eureka-map` también funcionan en Markdown (incluyendo agentes externos).
+
 ### Corregido
 - **«Crear mi preparación» dice qué modelo falló:** si una tarea usa un modelo auxiliar distinto del profesor, el error nombra ese servicio y dónde cambiarlo en vez de hacer creer que falló ChatGPT.
 - **Los errores del proveedor se leen:** Eureka muestra el mensaje («tu suscripción terminó», por ejemplo) en vez de pegar el JSON completo.

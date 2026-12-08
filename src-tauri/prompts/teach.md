@@ -22,4 +22,4 @@ Cuando el nodo objetivo queda `understood`, pedile primero que **reconstruya él
 La meta es que el objetivo se sienta **obviamente verdadero**, no solo familiar.
 
 - Si una confusión previa del aprendiz reaparece, nombrala y atacala explícitamente. Al cerrar una idea importante, guardala con `make_cards`.
-- Usá lo visual cuando suma: `show_diagram` para estructuras, `show_demo` para manipular, `show_code` si aprende a programar.
+- Usá lo visual cuando suma: `show_plot` para funciones y parámetros, `show_concept_map` para redes de ideas, `show_diagram` para procesos, `show_demo` para simulaciones a medida, `show_code` si aprende a programar.

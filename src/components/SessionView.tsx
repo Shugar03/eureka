@@ -20,7 +20,10 @@ import { composeMessage } from "../lib/attachments";
 import { PlanTree } from "./PlanTree";
 import { PhaseBar } from "./PhaseBar";
 import { Diagram } from "./Diagram";
-import { DemoFrame, DemoPane, usePaneWidth } from "./DemoFrame";
+import { DemoFrame, DemoPane, VisualPane, usePaneWidth } from "./DemoFrame";
+import { PlotView } from "./visuals/PlotView";
+import { ConceptMapView } from "./visuals/ConceptMapView";
+import type { ConceptMapSpec, PlotSpec } from "../lib/visualSpecs";
 import { ResearchCard } from "./ResearchCard";
 import { ActionCard } from "./ActionCard";
 import { ExamProposalCard } from "./ExamProposalCard";
@@ -67,8 +70,13 @@ const AT_END_PX = 80;
 
 export function SessionView({ desk = false, active = true, id, onBack, onOpenSettings, onChanged, onOpenGraph, onOpenCode, onOpenScreen, onOpenExam, onOpenDeck, onOpenPractice, onUiCommand, uiSnapshot, onOpenRoute, onOpenSession }: Props) {
   const [session, setSession] = useState<Session | null>(null);
-  // The demo open in the right-hand panel (it takes the plan's place while it is open).
-  const [pane, setPane] = useState<{ key: string; title: string; html: string } | null>(null);
+  // The visual open in the right-hand panel (it takes the plan's place while it is open).
+  const [pane, setPane] = useState<
+    | { kind: "demo"; key: string; title: string; html: string }
+    | { kind: "plot"; key: string; spec: PlotSpec }
+    | { kind: "conceptMap"; key: string; spec: ConceptMapSpec }
+    | null
+  >(null);
   const [paneWidth, setPaneWidth] = usePaneWidth();
   const [context, setContext] = useState<"plan" | "diagnosis" | null>(null);
   const [consult, setConsult] = useState(false);
@@ -92,6 +100,7 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
   const attach = useAttachments(!!session?.chat_agent);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const composer = useRef<HTMLTextAreaElement>(null);
   const kickedFor = useRef<string | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
@@ -302,9 +311,18 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
   const canRetry = !busy && needsAgent(session);
   // AC-89: a conversation with no goal yet is just a chat; the plan and diagnosis appear once the method starts.
   const chatOnly = session.phase === "chat";
-  const demo = pane ?? [...items].reverse().find(item => item.kind === "demo");
+  // The latest visual (demo, plot or map) can be reopened from the dock bar.
+  const latestVisual = [...items].reverse().find(item => item.kind === "demo" || item.kind === "plot" || item.kind === "conceptMap");
+  const latestPane = latestVisual
+    ? latestVisual.kind === "demo"
+      ? { kind: "demo" as const, key: latestVisual.key, title: latestVisual.title, html: latestVisual.html }
+      : latestVisual.kind === "plot"
+        ? { kind: "plot" as const, key: latestVisual.key, spec: latestVisual.spec }
+        : { kind: "conceptMap" as const, key: latestVisual.key, spec: latestVisual.spec }
+    : null;
+  const latestLabel = latestVisual?.kind === "demo" ? "Demo" : latestVisual?.kind === "plot" ? "Gráfico" : "Mapa";
   const panelNav = desk && !chatOnly && <div className="desk-dock-bar" role="group" aria-label="Contenido del panel">
-    {demo && <button className="btn small" aria-pressed={!!pane} onClick={() => { setContext(null); setPane(demo); }}>Demo</button>}
+    {latestPane && <button className="btn small" aria-pressed={pane?.key === latestPane.key} onClick={() => { setContext(null); setPane(latestPane); }}>{latestLabel}</button>}
     <button className="btn small" aria-pressed={context === "plan"} onClick={() => { setPane(null); setContext("plan"); }}>Plan</button>
     <button className="btn small" aria-pressed={context === "diagnosis"} onClick={() => { setPane(null); setContext("diagnosis"); }}>Diagnóstico</button>
     {!pane && <button autoFocus className="btn small ghost" aria-label="Cerrar panel" onClick={closePanel}>×</button>}
@@ -418,8 +436,24 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
                 return <DemoFrame key={it.key} title={it.title} html={it.html} opened={pane?.key === it.key} onOpen={() => {
                   trigger.current = document.activeElement as HTMLElement;
                   setContext(null);
-                  setPane({ key: it.key, title: it.title, html: it.html });
+                  setPane({ kind: "demo", key: it.key, title: it.title, html: it.html });
                 }} onClose={closePanel} />;
+              case "plot":
+                return <PlotView key={it.key} spec={it.spec} opened={pane?.key === it.key} onOpen={() => {
+                  trigger.current = document.activeElement as HTMLElement;
+                  setContext(null);
+                  setPane({ kind: "plot", key: it.key, spec: it.spec });
+                }} onClose={closePanel} />;
+              case "conceptMap":
+                return <ConceptMapView key={it.key} spec={it.spec} opened={pane?.key === it.key} onOpen={() => {
+                  trigger.current = document.activeElement as HTMLElement;
+                  setContext(null);
+                  setPane({ kind: "conceptMap", key: it.key, spec: it.spec });
+                }} onClose={closePanel} onAskConcept={(label) => {
+                  setConsult(true);
+                  setDraft(`Explicame mejor «${label}» del mapa conceptual.`);
+                  requestAnimationFrame(() => composer.current?.focus());
+                }} />;
               case "code":
                 return (
                   <figure key={it.key} className="code-card" aria-label={`Código: ${it.title}`}>
@@ -539,6 +573,7 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
             <AttachChips items={attach.items} working={attach.working} error={attach.error} ask={attach.ask} onRemove={attach.remove} />
             <div className="composer-row">
               <textarea
+                ref={composer}
                 value={draft}
                 onPaste={attach.onPaste}
                 onChange={(e) => setDraft(e.target.value)}
@@ -565,7 +600,13 @@ export function SessionView({ desk = false, active = true, id, onBack, onOpenSet
         </footer>
       </div>
 
-      {pane && <DemoPane key={pane.key} title={pane.title} html={pane.html} width={paneWidth} onWidth={setPaneWidth} onClose={closePanel}>{panelNav}</DemoPane>}
+      {pane?.kind === "demo" && <DemoPane key={pane.key} title={pane.title} html={pane.html} width={paneWidth} onWidth={setPaneWidth} onClose={closePanel}>{panelNav}</DemoPane>}
+      {pane?.kind === "plot" && <VisualPane key={pane.key} title={pane.spec.title} width={paneWidth} onWidth={setPaneWidth} onClose={closePanel} nav={panelNav}><PlotView spec={pane.spec} expanded /></VisualPane>}
+      {pane?.kind === "conceptMap" && <VisualPane key={pane.key} title={pane.spec.title} width={paneWidth} onWidth={setPaneWidth} onClose={closePanel} nav={panelNav}><ConceptMapView spec={pane.spec} expanded onAskConcept={(label) => {
+        setConsult(true);
+        setDraft(`Explicame mejor «${label}» del mapa conceptual.`);
+        requestAnimationFrame(() => composer.current?.focus());
+      }} /></VisualPane>}
       {!chatOnly && !pane && (!desk || context) && (
       <aside className="side">
         {panelNav}

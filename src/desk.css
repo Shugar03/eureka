@@ -6,6 +6,7 @@
   --bg: var(--paper); --bg-2: var(--sheet); --glass: var(--sheet); --glass-strong: var(--sheet);
   --sheen: transparent; --blur: 0px; --glass-drop: transparent; --glass-hi: transparent;
   --glass-border: var(--border); --text: #f1f0ed; --text-2: #d6d5d3; --muted: #b2b4be;
+  --viz-a: #93b8ee; --viz-b: #e3a0bc; --viz-c: #86cfa6; --viz-d: #e3c282; --viz-grid: rgba(148,160,190,.14);
   grid-template: 48px minmax(0,1fr) / 76px minmax(0,1fr);
   padding: var(--frame-h) 10px 10px 0;
   background: color-mix(in srgb,var(--frame) 94%,transparent);
@@ -14,6 +15,7 @@
   --frame: #eceae5; --paper: #fbfaf7; --sheet: #f2f0ec;
   --text: #242329; --text-2: #433f47; --muted: #605d68;
   --ok: #205d3e;
+  --viz-a: #3f66a8; --viz-b: #a84e7c; --viz-c: #2e7d52; --viz-d: #a86f1e; --viz-grid: rgba(90,62,36,.1);
 }
 .desk .session-actions,.desk .dash-classes li.when-done { opacity: 1; }
 .desk :is(.weight,.wheel-count,.dash-badge,.date-row .date-kind) { color: var(--text-2); }

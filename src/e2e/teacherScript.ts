@@ -108,6 +108,75 @@ export function nextStep(v: TeacherView): Step | null {
       return { text: "Te dejo los botones: vos decidís si los tocás.", calls: [{ name: "propose_action", args: { kind: "start_pomodoro", minutes: 25, label: "Empezar un pomodoro de 25 min" } }, { name: "propose_action", args: { kind: "open_screen", screen: "library", label: "Abrir la biblioteca" } }] };
     if (/horario|mis clases|cursada|parcial el|tengo parcial/i.test(said))
       return { text: "Te armé tu cursada con lo que me pasaste. Revisala y, si está bien, guardala.", calls: [{ name: "propose_timetable", args: timetableProposal() as unknown as Record<string, unknown> }] };
+    if (/gr[aá]fico interactivo|tiro oblicuo|par[aá]bola/i.test(said))
+      return {
+        text: "Probá cambiar la velocidad inicial $v_0$ y el ángulo $\\theta$: el vector velocidad inicial y la parábola se actualizan en tiempo real.",
+        calls: [
+          {
+            name: "show_plot",
+            args: {
+              title: "Tiro oblicuo y derivada",
+              subtitle: "g = 9,8 m/s²",
+              x_label: "x (m)",
+              y_label: "y (m)",
+              x_range: [-1, 45],
+              y_range: [-1, 22],
+              equal_aspect: true,
+              params: [
+                { name: "v0", label: "v_0", min: 8, max: 24, step: 0.5, value: 18, unit: "m/s" },
+                { name: "theta", label: "\\theta", min: 0.25, max: 1.35, step: 0.05, value: 0.78, unit: "rad" },
+                { name: "x0", label: "x_0", min: 1, max: 25, step: 0.5, value: 8, unit: "m" },
+              ],
+              series: [
+                {
+                  expr: "x * tan(theta) - (9.8 * x^2) / (2 * v0^2 * cos(theta)^2)",
+                  label: "y(x) = x\\tan\\theta - \\frac{gx^2}{2v_0^2\\cos^2\\theta}",
+                  color: "a",
+                  area: { from: 0, to: "x0" },
+                  tangent_at: "x0",
+                },
+              ],
+              vectors: [
+                { from: [0, 0], to: ["v0 * cos(theta) * 0.5", "v0 * sin(theta) * 0.5"], label: "v₀", color: "b" },
+              ],
+              points: [
+                { x: "(v0^2 * sin(2 * theta)) / 9.8", y: 0, label: "Alcance", color: "c" },
+              ],
+              readouts: [
+                { label: "R", expr: "(v0^2 * sin(2 * theta)) / 9.8", unit: "m", color: "c" },
+                { label: "h_{\\max}", expr: "(v0^2 * sin(theta)^2) / (2 * 9.8)", unit: "m", color: "d" },
+              ],
+            },
+          },
+        ],
+      };
+    if (/mapa conceptual/i.test(said))
+      return {
+        text: "Tocá cualquier nodo del mapa para ver su idea central y cómo se conecta con las demás.",
+        calls: [
+          {
+            name: "show_concept_map",
+            args: {
+              title: "Dinámica clásica",
+              subtitle: "De fuerzas a energía",
+              direction: "TB",
+              nodes: [
+                { id: "f", label: "Fuerza neta $\\sum \\vec{F}$", summary: "Suma vectorial de todas las interacciones sobre el cuerpo.", group: "core" },
+                { id: "n2", label: "2.ª ley: $\\vec{F} = m\\vec{a}$", summary: "La aceleración es proporcional a la fuerza neta e inversamente proporcional a la masa.", group: "law" },
+                { id: "w", label: "Trabajo $W = \\int \\vec{F}\\cdot d\\vec{r}$", summary: "Energía transferida cuando una fuerza actúa a lo largo de un desplazamiento.", group: "concept" },
+                { id: "ec", label: "Energía cinética $\\frac{1}{2}mv^2$", summary: "Cambia exactamente según el trabajo neto (teorema trabajo-energía).", group: "law" },
+                { id: "roz", label: "Fuerza no conservativa", summary: "Como el rozamiento: disipa energía mecánica en calor.", group: "caution" },
+              ],
+              edges: [
+                { from: "f", to: "n2", label: "determina" },
+                { from: "f", to: "w", label: "al desplazarse" },
+                { from: "w", to: "ec", label: "cambia" },
+                { from: "roz", to: "w", label: "disipa", dashed: true },
+              ],
+            },
+          },
+        ],
+      };
     if (/entender|aprender|estudiar|quiero|qu[eé] es|por qu[eé]|c[oó]mo funciona/i.test(said)) {
       const goal = said.replace(/^\s*(hola[,!.\s]*)?(quiero|me gustar[ií]a|necesito)\s+(entender|aprender|estudiar|saber)\s*/i, "").trim() || said.trim();
       return { text: "¡Dale! Armemos eso paso a paso.", calls: [{ name: "begin_learning", args: { goal } }] };
