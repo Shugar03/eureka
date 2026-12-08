@@ -243,12 +243,26 @@ export function ConceptMapView({ spec, opened = false, onOpen, onClose, onAskCon
           {sel.node.summary && <p className="small" dangerouslySetInnerHTML={{ __html: mathHtml(sel.node.summary) }} />}
           {rel("from").length > 0 && (
             <p className="small muted">
-              Depende de: {rel("from").map((r) => `${byId.get(r.id)?.node.label.replace(/\$/g, "") ?? r.id}${r.label ? ` (${r.label})` : ""}`).join(", ")}
+              Depende de:{" "}
+              {rel("from").map((r, i) => (
+                <span key={r.id}>
+                  {i > 0 && ", "}
+                  <span dangerouslySetInnerHTML={{ __html: mathHtml(byId.get(r.id)?.node.label ?? r.id) }} />
+                  {r.label ? ` (${r.label})` : ""}
+                </span>
+              ))}
             </p>
           )}
           {rel("to").length > 0 && (
             <p className="small muted">
-              Conecta con: {rel("to").map((r) => `${byId.get(r.id)?.node.label.replace(/\$/g, "") ?? r.id}${r.label ? ` (${r.label})` : ""}`).join(", ")}
+              Conecta con:{" "}
+              {rel("to").map((r, i) => (
+                <span key={r.id}>
+                  {i > 0 && ", "}
+                  <span dangerouslySetInnerHTML={{ __html: mathHtml(byId.get(r.id)?.node.label ?? r.id) }} />
+                  {r.label ? ` (${r.label})` : ""}
+                </span>
+              ))}
             </p>
           )}
           {onAskConcept && (
