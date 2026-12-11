@@ -1,16 +1,20 @@
 import { useState } from "react";
 import { mmss, PHASE_LABEL, remaining } from "../../lib/pomodoro";
 import { ding, tick } from "../../lib/sounds";
+import { AMBIENT_OPTIONS } from "../../lib/ambient";
+import { Icon } from "../Icon";
 import { usePomodoro } from "./PomodoroContext";
 
 /** AC-49: the pomodoro in the sidebar, on every screen. */
 export function PomodoroWidget() {
   const p = usePomodoro();
   const [open, setOpen] = useState(false);
+  const [ambientOpen, setAmbientOpen] = useState(false);
   const left = remaining(p.state, p.now);
   const total = p.settings[p.state.phase] * p.msPerMin;
   const idle = !p.state.running && left === total;
   const s = p.settings;
+  const activeAmbient = AMBIENT_OPTIONS.find((o) => o.id === p.ambient) ?? null;
 
   return (
     <section className={`pomo pomo-${p.state.phase}`} aria-label="Pomodoro">
@@ -52,6 +56,37 @@ export function PomodoroWidget() {
           {p.notice}
         </p>
       )}
+      <div className="pomo-ambient">
+        <div className="pomo-ambient-bar">
+          <button type="button" className="pomo-ambient-toggle" aria-expanded={ambientOpen} aria-controls="pomo-ambient-catalog" data-active={p.ambient !== null ? "on" : undefined} onClick={() => setAmbientOpen((o) => !o)}>
+            <Icon name={activeAmbient ? activeAmbient.icon : "volume"} size={14} />
+            <span>Ambiente{activeAmbient ? ` · ${activeAmbient.label}` : ""}</span>
+            <Icon name="chevron" size={14} />
+          </button>
+          {p.ambient !== null && (
+            <button type="button" className="btn ghost small" onClick={() => p.setAmbient(null)}>
+              Apagar
+            </button>
+          )}
+        </div>
+        {ambientOpen && (
+          <div id="pomo-ambient-catalog" className="pomo-ambient-grid">
+            {AMBIENT_OPTIONS.map((opt) => (
+              <button key={opt.id} type="button" className="pomo-ambient-btn" aria-pressed={p.ambient === opt.id} onClick={() => p.setAmbient(opt.id)}>
+                <Icon name={opt.icon} size={14} />
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {p.ambient !== null && (
+          <div className="pomo-ambient-vol">
+            <Icon name="volume" size={14} />
+            <input type="range" min={0} max={100} value={Math.round(p.ambientVolume * 100)} onChange={(e) => p.setAmbientVolume(Number(e.target.value) / 100)} aria-label="Volumen del sonido ambiente" />
+            <span className="pomo-ambient-pct">{Math.round(p.ambientVolume * 100)}%</span>
+          </div>
+        )}
+      </div>
       {open && (
         <div className="pomo-settings">
           {(

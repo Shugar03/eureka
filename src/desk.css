@@ -40,7 +40,8 @@
 .desk-rail button:not(dialog button) { display: grid; place-items: center; gap: 4px; padding: 6px 1px; border-radius: 9px; font-size: 12px; min-height: 48px; }
 .desk-rail button[aria-current] { background: var(--accent-soft); color: var(--text); }
 .desk-rail button[aria-current] .icon { color: var(--accent-ink); }
-.desk-clock { font-variant-numeric: tabular-nums; }
+.desk-clock { font-variant-numeric: tabular-nums; position: relative; }
+.desk-clock[data-ambient="on"]::after { content: ""; position: absolute; top: 6px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .desk-theme { flex: none; border-inline-start: 1px solid var(--border); padding-inline-start: 8px; }
 .desk-theme .desk-theme-trigger { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 6px 8px; border-radius: 6px; }
 .desk-theme-pop { position: fixed; inset: calc(var(--frame-h) + 46px) 12px auto auto; margin: 0; padding: 16px; width: min(280px,calc(100vw - 24px)); background: var(--sheet); color: var(--text); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow-pop); }

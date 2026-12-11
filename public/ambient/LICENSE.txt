@@ -1,0 +1,39 @@
+CC0 1.0 Universal (Public Domain Dedication)
+
+All audio loops in this folder are derived from CC0 1.0 Public Domain recordings,
+trimmed, crossfaded, and loudness-normalized for offline ambient playback in Eureka:
+
+- storm.mp3
+  Source: "rain and thunders" (Dark_Rainy_Night(ambience).ogg) by kindland
+  URL: https://opengameart.org/content/rain-and-thunders
+  License: CC0 1.0 Universal (http://creativecommons.org/publicdomain/zero/1.0/)
+
+- campfire.mp3
+  Source: "Fireplace Sound loop" (fire.wav) by PagDev
+  URL: https://opengameart.org/content/fireplace-sound-loop
+  License: CC0 1.0 Universal (http://creativecommons.org/publicdomain/zero/1.0/)
+
+- waterfall.mp3
+  Source: "Small brook, stream, water sound" by SamsterBirdies
+  URL: https://freesound.org/people/SamsterBirdies/sounds/584269/
+  License: CC0 1.0 Universal (http://creativecommons.org/publicdomain/zero/1.0/)
+
+- cafe.mp3
+  Source: "Cafe ambiance" (File:Cafe ambiance.ogg) by Marble Toast
+  URL: https://commons.wikimedia.org/wiki/File:Cafe_ambiance.ogg
+  License: CC0 1.0 Universal (http://creativecommons.org/publicdomain/zero/1.0/)
+
+- ocean.mp3
+  Source: "On a pebble beach" (File:On a pebble beach.ogg) by earthcalling (via PDsounds.org)
+  URL: https://commons.wikimedia.org/wiki/File:On_a_pebble_beach.ogg
+  License: Public Domain
+
+- night.mp3
+  Source: "Crickets Ambient Noise - loopable" (crickets_1.mp3) by Wolfgang_ (Ted Kerr)
+  URL: https://opengameart.org/content/crickets-ambient-noise-loopable
+  License: CC0 1.0 Universal (http://creativecommons.org/publicdomain/zero/1.0/)
+
+- train.mp3
+  Source: "Complete train ride 4 minutes" (File:Complete train ride 4 minutes.ogg) by stephan (via PDsounds.org)
+  URL: https://commons.wikimedia.org/wiki/File:Complete_train_ride_4_minutes.ogg
+  License: Public Domain

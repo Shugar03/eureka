@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import logo from "../../../assets/brand/eureka-mark-filled.svg";
 import { mmss, remaining } from "../../lib/pomodoro";
+import { AMBIENT_OPTIONS } from "../../lib/ambient";
 import type { SessionSummary } from "../../types";
 import { Icon, type IconName } from "../Icon";
 import { SessionList } from "../SessionList";
@@ -48,7 +49,9 @@ export function DeskSessions({ sessions, open, refresh, deleted }: { sessions: S
 function DeskClock() {
   const p = usePomodoro();
   const dialog = useRef<HTMLDialogElement>(null);
-  return <><button className="desk-clock" onClick={() => dialog.current?.showModal()} aria-label={`Abrir Pomodoro: ${mmss(remaining(p.state, p.now))}`} data-running={p.state.running} title={p.state.running ? "Pomodoro en marcha" : "Controles de foco"}>
+  const ambient = AMBIENT_OPTIONS.find((o) => o.id === p.ambient)?.label;
+  const title = p.state.running ? `Pomodoro en marcha${ambient ? ` · ${ambient}` : ""}` : ambient ? `Ambiente: ${ambient}` : "Controles de foco";
+  return <><button className="desk-clock" onClick={() => dialog.current?.showModal()} aria-label={`Abrir Pomodoro: ${mmss(remaining(p.state, p.now))}`} data-running={p.state.running} data-ambient={p.ambient ? "on" : undefined} title={title}>
     <Icon name="tomato" />{mmss(remaining(p.state, p.now))}
   </button><dialog className="desk-dialog" ref={dialog} aria-label="Controles de foco"><form method="dialog"><strong>Foco</strong><button autoFocus className="btn small">Cerrar</button></form><PomodoroWidget /></dialog></>;
 }

@@ -4,6 +4,7 @@ import type { StudyContext } from "../../types";
 import { localDate } from "../../lib/exam";
 import * as P from "../../lib/pomodoro";
 import { ding, loadSound, saveSound, soft, tick, tickSecond, type SoundSettings } from "../../lib/sounds";
+import { clampVolume, loadAmbientVolume, playAmbient, saveAmbientVolume, setAmbientVolumeEngine, stopAmbient, DEFAULT_AMBIENT_VOLUME, type AmbientId } from "../../lib/ambient";
 
 interface Value {
   state: P.PomoState;
@@ -18,6 +19,11 @@ interface Value {
   /** AC-97: bell and tick-tock; the learner can turn them off. */
   sound: SoundSettings;
   setSound: (s: SoundSettings) => void;
+  /** Ambient background sound, independent of the timer; null = off. */
+  ambient: AmbientId | null;
+  ambientVolume: number;
+  setAmbient: (id: AmbientId | null) => void;
+  setAmbientVolume: (v: number) => void;
   start: () => void;
   /** Starts a focus block of `minutes` right away (the agent's pomodoro button). */
   startFocus: (minutes: number) => void;
@@ -39,6 +45,10 @@ const Ctx = createContext<Value>({
   notice: null,
   sound: { enabled: false, tickTock: false },
   setSound: noop,
+  ambient: null,
+  ambientVolume: DEFAULT_AMBIENT_VOLUME,
+  setAmbient: noop,
+  setAmbientVolume: noop,
   start: noop,
   startFocus: noop,
   pause: noop,
@@ -92,6 +102,9 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
   const [logVersion, setLogVersion] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [sound, setSoundState] = useState<SoundSettings>(loadSound);
+  // Never auto-plays on load: only the volume persists.
+  const [ambient, setAmbientState] = useState<AmbientId | null>(null);
+  const [ambientVolume, setAmbientVolumeState] = useState(loadAmbientVolume);
   const lastTick = useRef<number | null>(null);
   // The block is logged with what was on screen when it ENDED.
   const contextRef = useRef(context);
@@ -99,6 +112,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => save(STATE_KEY, state), [state]);
   useEffect(() => save(SETTINGS_KEY, settings), [settings]);
+  useEffect(() => () => stopAmbient(), []);
 
   // The tick-tock of the last seconds, once per second.
   useEffect(() => {
@@ -152,6 +166,20 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     setSound: (v) => {
       setSoundState(v);
       saveSound(v);
+    },
+    ambient,
+    ambientVolume,
+    setAmbient: (id) => {
+      const next = id === null || id === ambient ? null : id;
+      setAmbientState(next);
+      if (next) playAmbient(next, ambientVolume);
+      else stopAmbient();
+    },
+    setAmbientVolume: (v) => {
+      const vol = clampVolume(v);
+      setAmbientVolumeState(vol);
+      saveAmbientVolume(vol);
+      setAmbientVolumeEngine(vol);
     },
     startFocus: (minutes) => {
       const v = P.validSettings({ ...settings, focus: minutes });
