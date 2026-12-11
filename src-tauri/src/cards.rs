@@ -81,7 +81,7 @@ pub struct Deck {
     pub cards: Vec<Card>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct DeckSummary {
     pub id: String,
     pub name: String,

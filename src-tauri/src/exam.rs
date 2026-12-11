@@ -10,7 +10,7 @@ use crate::research::{self, Hit, SourceRef};
 use crate::session::{ExamLink, Session};
 use crate::AppState;
 use anyhow::{anyhow, Context, Result};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -847,6 +847,99 @@ pub fn study(state: &AppState, exam_id: &str, topic_id: &str) -> Result<Session>
     Ok(s)
 }
 
+// ── Subject hub: everything a subject/exam gathers in one place ────────────
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HubAction {
+    /// "cards" | "review" | "topic" | "mock".
+    pub kind: String,
+    pub label: String,
+    pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SubjectHub {
+    pub exam: Exam,
+    /// The course of Mi cursada linked to this route, if any.
+    pub course: Option<crate::academic::Course>,
+    /// Dates of that course within the next 45 days.
+    pub upcoming_dates: Vec<crate::academic::DateItem>,
+    /// Library books linked to this subject.
+    pub books: Vec<crate::library::BookSummary>,
+    /// Recorded classes of the linked course.
+    pub classes: Vec<crate::classes::ClassSummary>,
+    /// SRS decks generated from this exam.
+    pub decks: Vec<crate::cards::DeckSummary>,
+    /// What needs the most attention (failed review topics, weakest domains).
+    pub weak_topics: Vec<String>,
+    /// The single most useful thing to do next.
+    pub next_action: HubAction,
+}
+
+/// The domain to work on next: the weakest in the latest graded mock, else the heaviest.
+fn focus_domain(exam: &Exam) -> Option<&Domain> {
+    let r = exam.mocks.iter().rev().find(|m| m.focus.is_none()).and_then(|m| m.result.as_ref());
+    let weakest = r.and_then(|r| {
+        r.by_domain
+            .iter()
+            .filter(|d| d.total > 0)
+            .min_by(|a, b| (a.correct as f64 / a.total as f64).partial_cmp(&(b.correct as f64 / b.total as f64)).unwrap())
+            .map(|d| d.domain_id.as_str())
+    });
+    weakest.and_then(|id| exam.domains.iter().find(|d| d.id == id)).or_else(|| exam.domains.iter().max_by(|a, b| a.weight.partial_cmp(&b.weight).unwrap()))
+}
+
+pub fn subject_hub(state: &AppState, exam_id: &str, today: NaiveDate) -> Result<SubjectHub> {
+    let exam = state.exams.load(exam_id)?;
+    let acad = state.academic.data();
+    let course = acad.courses.iter().find(|c| c.exam_id.as_deref() == Some(exam_id)).cloned();
+    let limit = today + Duration::days(45);
+    let mut upcoming_dates: Vec<crate::academic::DateItem> = acad
+        .dates
+        .iter()
+        .filter(|d| course.as_ref().is_some_and(|c| d.course_id.as_deref() == Some(c.id.as_str())) && !d.done)
+        .filter(|d| NaiveDate::parse_from_str(&d.date, "%Y-%m-%d").map(|x| x >= today && x <= limit).unwrap_or(false))
+        .cloned()
+        .collect();
+    upcoming_dates.sort_by(|a, b| a.date.cmp(&b.date).then(a.time.cmp(&b.time)));
+    let books = state.library.list().into_iter().filter(|b| b.exam_ids.iter().any(|x| x == exam_id)).collect();
+    let classes = state.classes.list().into_iter().filter(|cl| course.as_ref().is_some_and(|c| cl.course_id.as_deref() == Some(c.id.as_str()))).collect();
+    let decks: Vec<crate::cards::DeckSummary> = state.decks.all().iter().map(|d| d.summary(today)).filter(|d| matches!(&d.source, crate::cards::DeckSource::Exam { id } if id == exam_id)).collect();
+
+    let mut weak_topics: Vec<String> = Vec::new();
+    for r in &exam.review {
+        let label = r.question.topic_id.as_deref().and_then(|t| exam.topic(t).map(|(_, t)| t.title.clone())).unwrap_or_else(|| r.question.stem.chars().take(80).collect());
+        if !weak_topics.contains(&label) {
+            weak_topics.push(label);
+        }
+    }
+    if let Some(d) = focus_domain(&exam) {
+        for t in d.topics.iter().filter(|t| t.session_id.is_none()) {
+            if weak_topics.len() >= 6 {
+                break;
+            }
+            if !weak_topics.contains(&t.title) {
+                weak_topics.push(t.title.clone());
+            }
+        }
+    }
+    weak_topics.truncate(6);
+
+    let next_action = if let Some(d) = decks.iter().find(|d| d.due > 0) {
+        HubAction { kind: "cards".into(), label: format!("Repasar {} tarjetas pendientes", d.due), detail: format!("Mazo «{}»: quedan para hoy.", d.name), target_id: Some(d.id.clone()) }
+    } else if !exam.review.is_empty() {
+        HubAction { kind: "review".into(), label: format!("Repasar {} preguntas falladas", exam.review.len()), detail: "Salen del repaso al acertarlas 2 veces seguidas.".into(), target_id: None }
+    } else if let Some((_, t)) = focus_domain(&exam).and_then(|d| d.topics.iter().find(|t| t.session_id.is_none()).map(|t| (d, t))) {
+        HubAction { kind: "topic".into(), label: format!("Estudiar: {}", t.title), detail: "El siguiente tema sin empezar de tu dominio más flojo.".into(), target_id: Some(t.id.clone()) }
+    } else {
+        HubAction { kind: "mock".into(), label: "Hacer un simulacro completo".into(), detail: "Medí tu preparación con preguntas al estilo del examen.".into(), target_id: None }
+    };
+
+    Ok(SubjectHub { exam, course, upcoming_dates, books, classes, decks, weak_topics, next_action })
+}
+
 pub async fn create_mock(state: &AppState, exam_id: &str, count: usize, minutes: Option<u32>, focus: &MockFocus) -> Result<Exam> {
     let time_limit_secs = time_limit(minutes)?;
     let (scope, focus) = focused(&state.exams.load(exam_id)?, focus)?;
@@ -1537,6 +1630,52 @@ mod tests {
         assert!(st.path("../x").starts_with(dir.join("exams")));
         st.delete("e1").unwrap();
         assert!(st.list().is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn subject_hub_gathers_course_dates_books_classes_and_decks() {
+        let dir = std::env::temp_dir().join(format!("la-hub-{}", uuid::Uuid::new_v4().simple()));
+        let st = crate::AppState::new(dir.clone());
+        let today = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+        let mut e = exam();
+        st.exams.save(&mut e).unwrap();
+        // A linked course with a date inside the window and one outside.
+        let d = st.academic.save_term(crate::academic::TermInput { name: "2C 2026".into(), ..Default::default() }).unwrap();
+        let term = &d.terms[0];
+        let d = st.academic.save_course(crate::academic::CourseInput { term_id: term.id.clone(), name: "Análisis I".into(), ..Default::default() }).unwrap();
+        let course = d.courses.iter().find(|c| c.name == "Análisis I").unwrap();
+        st.academic.link_route(&course.id, Some(e.id.clone())).unwrap();
+        st.academic.save_date(crate::academic::DateInput { term_id: term.id.clone(), course_id: Some(course.id.clone()), kind: "parcial".into(), title: "Parcial 1".into(), date: "2026-10-20".into(), ..Default::default() }).unwrap();
+        st.academic.save_date(crate::academic::DateInput { term_id: term.id.clone(), course_id: Some(course.id.clone()), kind: "final".into(), title: "Lejos".into(), date: "2027-05-01".into(), ..Default::default() }).unwrap();
+        st.classes.start("Teórica 3", Some(course.id.clone()), "2026-09-28").unwrap();
+        // A linked book and an unlinked one.
+        let b = st.library.import("Apunte", "a.pdf", "<!-- p:1 -->\n\n# Derivadas\n\nLa derivada mide cambios.", 1, vec![], None).unwrap();
+        st.library.import("Otro", "o.pdf", "<!-- p:1 -->\n\n# Álgebra\n\nMatrices y determinantes.", 1, vec![], None).unwrap();
+        st.library.set_book_exam(&b.id, "e1", true).unwrap();
+        // A deck of this exam with one due (reviewed) card.
+        let mut card = crate::cards::Card::new("f", "b", today);
+        card.reviewed = Some(today.to_string());
+        let mut deck = crate::cards::Deck { id: "deck1".into(), name: "Análisis".into(), source: crate::cards::DeckSource::Exam { id: "e1".into() }, created_at: Utc::now(), updated_at: Utc::now(), cards: vec![card] };
+        st.decks.save(&mut deck).unwrap();
+
+        let hub = subject_hub(&st, "e1", today).unwrap();
+        assert_eq!(hub.course.as_ref().map(|c| c.name.as_str()), Some("Análisis I"));
+        assert_eq!(hub.upcoming_dates.iter().map(|d| d.title.as_str()).collect::<Vec<_>>(), ["Parcial 1"]);
+        assert_eq!(hub.books.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(), ["Apunte"]);
+        assert_eq!(hub.classes.len(), 1);
+        assert_eq!(hub.decks.len(), 1);
+        assert_eq!(hub.next_action.kind, "cards", "due cards come first");
+        assert_eq!(hub.next_action.target_id.as_deref(), Some("deck1"));
+
+        // Without due cards the weakest domain's next topic wins.
+        let mut e2 = exam();
+        e2.id = "e2".into();
+        st.exams.save(&mut e2).unwrap();
+        let hub2 = subject_hub(&st, "e2", today).unwrap();
+        assert_eq!(hub2.next_action.kind, "topic");
+        assert!(hub2.course.is_none() && hub2.books.is_empty() && hub2.classes.is_empty() && hub2.decks.is_empty());
+        assert!(!hub2.weak_topics.is_empty());
         std::fs::remove_dir_all(dir).ok();
     }
 }

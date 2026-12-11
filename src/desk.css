@@ -147,8 +147,10 @@
 .desk .quick-card .quick-icon { width: auto; height: auto; margin: 0; background: none; color: var(--muted); }
 .desk .quick-icon svg { width: 15px; }
 .desk .quick-card > span:last-child { display: none; }
-.desk-resume,.desk-day-toggle,.desk-index > button { width: 100%; text-align: left; display: flex; align-items: center; gap: 14px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--border); padding: 15px 2px; cursor: pointer; }
-.desk-resume span,.desk-index > button span { display: grid; gap: 3px; flex: 1; }
+.desk-resume,.desk-day-toggle,.desk-index > button,.desk-index-group > button { width: 100%; text-align: left; display: flex; align-items: center; gap: 14px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--border); padding: 15px 2px; cursor: pointer; }
+.desk-resume span,.desk-index > button span,.desk-index-group > button span { display: grid; gap: 3px; flex: 1; }
+.desk-index-group { margin-top: 18px; }
+.desk-index-h { font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
 .desk-resume small,.desk-day-toggle span,.desk-index small { color: var(--muted); font-weight: 400; }
 .desk-resume strong,.desk-index strong { font-weight: 500; }
 .desk-day-toggle { border-top: 1px solid var(--border); }
@@ -164,7 +166,7 @@
 .desk-index h1 { font-size: clamp(30px,4vw,46px); letter-spacing: -.035em; font-weight: 500; margin: 0 0 24px; }
 .desk-kicker { color: var(--accent-ink); }
 .desk-index > input { width: 100%; margin-bottom: 16px; }
-.desk-index > button:hover,.desk-resume:hover,.desk-day-toggle:hover { background: var(--surface); }
+.desk-index > button:hover,.desk-index-group > button:hover,.desk-resume:hover,.desk-day-toggle:hover { background: var(--surface); }
 .desk .session { gap: 0; }
 .desk .session.desk-reading { grid-template: minmax(0,1fr) / minmax(0,1fr); }
 .desk .transcript { padding-inline: max(16px,calc((100% - 710px)/2)); }

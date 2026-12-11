@@ -1027,6 +1027,19 @@ fn get_exam(state: State<'_, AppState>, id: String) -> CmdResult<Exam> {
     state.exams.load(&id).map_err(err)
 }
 
+/// The subject hub: course, dates, books, classes, decks and the next step.
+#[tauri::command]
+fn get_subject_hub(state: State<'_, AppState>, exam_id: String, today: String) -> CmdResult<exam::SubjectHub> {
+    let today = cards::parse_day(&today).map_err(err)?;
+    exam::subject_hub(&state, &exam_id, today).map_err(err)
+}
+
+/// Links (or unlinks) a library book to a subject's hub.
+#[tauri::command]
+fn link_book_exam(state: State<'_, AppState>, book_id: String, exam_id: String, linked: bool) -> CmdResult<library::BookSummary> {
+    state.library.set_book_exam(&book_id, &exam_id, linked).map_err(err)
+}
+
 /// AC-32: turns a pasted exam guide into a weighted syllabus.
 #[tauri::command]
 async fn create_exam(state: State<'_, AppState>, name: String, guide: String, kind: Option<exam::ExamKind>) -> CmdResult<Exam> {
@@ -1981,6 +1994,8 @@ pub fn run() {
             delete_practice,
             list_exams,
             get_exam,
+            get_subject_hub,
+            link_book_exam,
             create_exam,
             delete_exam,
             find_exam_guide,

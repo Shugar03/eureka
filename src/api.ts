@@ -26,6 +26,7 @@ import type {
   OcrPageInput,
   OcrPageText,
   LibraryHit,
+  SubjectHub,
   AgentEvent,
   CardSource,
   Deck,
@@ -167,6 +168,8 @@ export const api = {
 
   listExams: () => invoke<ExamSummary[]>("list_exams"),
   getExam: (id: string) => invoke<Exam>("get_exam", { id }),
+  /** The subject hub: course, dates, books, classes, decks and the next step. */
+  getSubjectHub: (examId: string, today: string) => invoke<SubjectHub>("get_subject_hub", { examId, today }),
   createExam: (name: string, guide: string, kind: ExamKind = "certification") => invoke<Exam>("create_exam", { name, guide, kind }),
   setExamSchedule: (examId: string, slots: Slot[]) => invoke<Exam>("set_exam_schedule", { examId, slots }),
   createLanguagePath: (lang: Lang, level: string, goal: string) => invoke<Exam>("create_language_path", { lang, level, goal }),
@@ -346,6 +349,8 @@ export const libraryApi = {
   addOcrPages: (id: string, pages: OcrPageInput[], pending: number[]) => invoke<BookSummary>("add_ocr_pages", { id, pages, pending }),
   remove: (id: string) => invoke<null>("delete_book", { id }),
   search: (query: string, limit = 10) => invoke<LibraryHit[]>("search_library", { query, limit }),
+  /** Links (or unlinks) a book to a subject's hub. */
+  linkExam: (bookId: string, examId: string, linked: boolean) => invoke<BookSummary>("link_book_exam", { bookId, examId, linked }),
 };
 
 /** AC-155…157: la malla de la carrera. */

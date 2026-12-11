@@ -4,8 +4,9 @@ import { TodayPanel } from "./TodayPanel";
 import { SessionList } from "./SessionList";
 import { TodayPlan } from "./TodayPlan";
 import { TodayDashboard } from "./dashboard/TodayDashboard";
-import { api, errorText } from "../api";
-import type { ActionScreen, ChatAgent, SessionSummary } from "../types";
+import { api, cardsApi, errorText } from "../api";
+import type { ActionScreen, ChatAgent, DeckSummary, ExamSummary, SessionSummary } from "../types";
+import { localDate } from "../lib/exam";
 import { agentName } from "./settings/InstalledAgents";
 import { greeting } from "../lib/workspace";
 import { QuoteCard } from "./quotes/QuoteCard";
@@ -58,6 +59,19 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
   const now = new Date();
   const [dayOpen, showDay] = useState(false);
   const recent = sessions.filter(s => !s.archived).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+  const [subjects, setSubjects] = useState<ExamSummary[]>([]);
+  const [decks, setDecks] = useState<DeckSummary[]>([]);
+
+  // Tus materias y objetivos: the active routes, with what's due.
+  useEffect(() => {
+    api.listExams().then(setSubjects).catch(() => {});
+    cardsApi.listDecks(localDate(new Date())).then(setDecks).catch(() => {});
+  }, []);
+  const dueFor = (id: string) => decks.filter((d) => d.source.kind === "exam" && d.source.id === id).reduce((n, d) => n + d.due, 0);
+  const kindLabel = (k: ExamSummary["kind"]) => (k === "subject" ? "Materia" : k === "language" ? "Lenguaje" : "Certificación");
+  const shown = [...subjects]
+    .sort((a, b) => (a.exam_date ?? "9999").localeCompare(b.exam_date ?? "9999") || b.updated_at.localeCompare(a.updated_at))
+    .slice(0, 4);
 
   // The box grows with what is written, up to a limit.
   useEffect(() => {
@@ -151,6 +165,33 @@ export function Home({ desk = false, sessions, onChanged, onOpen, onOpenSettings
               </button>
             ))}
           </div>
+        )}
+
+        {shown.length > 0 && (
+          <section className="home-subjects" aria-label="Tus materias y objetivos">
+            <div className="home-subjects-head">
+              <h2>Tus materias y objetivos</h2>
+              {onGo && <button className="link small" onClick={() => onGo("exams")}>Ver todas</button>}
+            </div>
+            <div className="home-subjects-grid">
+              {shown.map((e) => {
+                const readiness = Math.round(((e.topics ? e.started / e.topics : 0) * 0.5 + ((e.last_score ?? 0) / 100) * 0.5) * 100);
+                const days = e.exam_date ? Math.ceil((new Date(`${e.exam_date}T12:00:00`).getTime() - now.getTime()) / 86400000) : null;
+                const due = dueFor(e.id);
+                return (
+                  <button key={e.id} type="button" className="subject-card" onClick={() => onOpenExam?.(e.id)}>
+                    <span className="subject-kind">{kindLabel(e.kind)}</span>
+                    <strong>{e.name}</strong>
+                    <span className="subject-meta">
+                      <span>{readiness}% preparación</span>
+                      {days !== null && <span>{days >= 0 ? `${days} días` : "fecha pasada"}</span>}
+                      {due > 0 && <span>{due} tarjetas para hoy</span>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         )}
 
         {error && (

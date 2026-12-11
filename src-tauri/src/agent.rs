@@ -433,7 +433,7 @@ pub fn library_search(state: &AppState, s: &Session, args: &str) -> (String, ser
     }
     // `retry` in the meta: this result asked for a reformulation (AC-189).
     let first_try = !reformulated_this_turn(s);
-    let hits = index.search(&query, LIBRARY_HITS);
+    let hits = index.search_scoped(&query, LIBRARY_HITS, s.exam.as_ref().map(|e| e.exam_id.as_str()));
     if hits.is_empty() {
         let text = retry_hint(s, &format!("La biblioteca no tiene nada sobre «{query}»"), true).unwrap_or_default();
         return (text, serde_json::json!({ "kind": "library", "query": query, "refs": [], "retry": first_try }));
@@ -688,9 +688,16 @@ async fn run_steps(state: &AppState, session_id: &str, ch: &Channel<AgentEvent>,
             block.push_str(&crate::folders::state_section(&shared));
         }
         block.push_str(&arrived_folder_changes(&mut s));
-        let books = state.library.index().titles();
+        let books = state.library.list();
         if !books.is_empty() {
-            let shown: Vec<String> = books.iter().take(8).map(|t| format!("- «{t}»")).collect();
+            // The subject's own sources first, marked so the teacher cites them before anything else.
+            let eid = s.exam.as_ref().map(|e| e.exam_id.as_str());
+            let linked = |b: &crate::library::BookSummary| eid.is_some_and(|e| b.exam_ids.iter().any(|x| x == e));
+            let mut first: Vec<&crate::library::BookSummary> = books.iter().filter(|b| linked(b)).collect();
+            let mut rest: Vec<&crate::library::BookSummary> = books.iter().filter(|b| !linked(b)).collect();
+            first.sort_by(|a, b| a.title.cmp(&b.title));
+            rest.sort_by(|a, b| a.title.cmp(&b.title));
+            let shown: Vec<String> = first.iter().chain(&rest).take(8).map(|b| if linked(b) { format!("- «{}» (fuente de esta materia)", b.title) } else { format!("- «{}»", b.title) }).collect();
             let more = if books.len() > 8 { format!("\n- …y {} más", books.len() - 8) } else { String::new() };
             block.push_str(&format!("\n## Biblioteca del aprendiz\n{}{more}\nBuscá ahí con `library_search` antes que en la web, y citá con [L…].\n", shown.join("\n")));
         }

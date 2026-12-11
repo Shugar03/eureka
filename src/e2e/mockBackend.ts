@@ -1312,6 +1312,14 @@ export function install() {
         return null;
       case "search_library":
         return lib.search([...store.books.values()], String(args.query ?? ""), Number(args.limit ?? 10));
+      case "link_book_exam": {
+        const b = store.books.get(args.bookId as string);
+        if (!b) throw "Ese libro ya no está en la biblioteca.";
+        const eid = String(args.examId);
+        b.exam_ids = (b.exam_ids ?? []).filter((x) => x !== eid);
+        if (args.linked) b.exam_ids.push(eid);
+        return lib.summary(b);
+      }
       case "forget_source": {
         const src = args.source as { kind: "session" | "notes"; id: string; title: string };
         store.ledger.push({ source: src, at: ++clock, propositions: [], chains: [] });
@@ -1446,6 +1454,28 @@ ${text}`);
         return [...store.exams.values()].map(examSummary).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
       case "get_exam":
         return clone(exam(args.id as string));
+      case "get_subject_hub": {
+        const e = exam(args.examId as string);
+        const today = String(args.today);
+        const course = store.academic.courses.find((c) => c.exam_id === e.id) ?? null;
+        const limit = new Date(new Date(`${today}T12:00:00`).getTime() + 45 * 86400000).toISOString().slice(0, 10);
+        const upcoming_dates = store.academic.dates.filter((d) => course && d.course_id === course.id && !d.done && d.date >= today && d.date <= limit).sort((a, b) => a.date.localeCompare(b.date));
+        const books = [...store.books.values()].filter((b) => (b.exam_ids ?? []).includes(e.id)).map(lib.summary);
+        const classes = [...store.classes.values()].filter((c) => course && c.course_id === course.id).map((c) => ({ id: c.id, title: c.title, course_id: c.course_id, day: c.day, seconds: c.seconds, parts: c.parts, has_notes: !!c.notes }));
+        const decks = [...store.decks.values()]
+          .filter((d) => d.source.kind === "exam" && d.source.id === e.id)
+          .map((d) => ({ id: d.id, name: d.name, source: d.source, updated_at: d.updated_at, total: d.cards.length, new: d.cards.filter((c) => !c.reviewed).length, due: d.cards.filter((c) => c.reviewed && c.due <= today).length }));
+        const due = decks.find((d) => d.due > 0);
+        const open = e.domains.flatMap((d) => d.topics).find((t) => !t.session_id);
+        const next_action = due
+          ? { kind: "cards", label: `Repasar ${due.due} tarjetas pendientes`, detail: `Mazo «${due.name}»: quedan para hoy.`, target_id: due.id }
+          : e.review.length
+            ? { kind: "review", label: `Repasar ${e.review.length} preguntas falladas`, detail: "Salen del repaso al acertarlas 2 veces seguidas." }
+            : open
+              ? { kind: "topic", label: `Estudiar: ${open.title}`, detail: "El siguiente tema sin empezar.", target_id: open.id }
+              : { kind: "mock", label: "Hacer un simulacro completo", detail: "Medí tu preparación con preguntas al estilo del examen." };
+        return { exam: clone(e), course, upcoming_dates, books, classes, decks, weak_topics: [], next_action };
+      }
       case "create_exam": {
         const name = String(args.name ?? "").trim();
         const guide = String(args.guide ?? "").trim();
