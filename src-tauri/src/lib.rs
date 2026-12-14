@@ -43,6 +43,7 @@ mod turn;
 mod update;
 mod usage;
 mod vision;
+mod web_ingest;
 
 use agent::AgentEvent;
 use cards::{Deck, DeckStore, DeckSummary};
@@ -106,6 +107,8 @@ pub struct AppState {
     pub research: research::Background,
     /// AC-186: what each model call spent, only on this PC.
     pub usage: Arc<usage::UsageLog>,
+    /// H2: stops an in-progress documentation crawl.
+    pub web_cancel: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -142,6 +145,7 @@ impl AppState {
             opened: Mutex::new(None),
             research: research::Background::default(),
             usage: Arc::new(usage::UsageLog::new(&data_dir)),
+            web_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
@@ -1038,6 +1042,64 @@ fn get_subject_hub(state: State<'_, AppState>, exam_id: String, today: String) -
 #[tauri::command]
 fn link_book_exam(state: State<'_, AppState>, book_id: String, exam_id: String, linked: bool) -> CmdResult<library::BookSummary> {
     state.library.set_book_exam(&book_id, &exam_id, linked).map_err(err)
+}
+
+// ── H2: local web ingest (single page, docs crawl, YouTube) ──
+
+/// What an import from the web saved (and whether anything needs a heads-up).
+#[derive(serde::Serialize)]
+struct ImportWebResult {
+    book: library::BookSummary,
+    warning: Option<String>,
+    pages_crawled: usize,
+}
+
+fn save_web_doc(state: &AppState, doc: web_ingest::PageDoc, title: Option<String>, exam_id: Option<String>) -> Result<library::BookSummary, String> {
+    let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| doc.title.clone());
+    let exam_ids = exam_id.into_iter().collect();
+    state
+        .library
+        .import_with_meta(&title, &web_ingest::file_name(&doc), &doc.markdown, 0, vec![], None, Some(doc.url.clone()), Some(doc.source_kind.clone()), exam_ids)
+        .map(|b| b.summary())
+        .map_err(err)
+}
+
+/// One page or YouTube video into the library, optionally linked to a subject.
+#[tauri::command]
+async fn import_url(state: State<'_, AppState>, url: String, title: Option<String>, exam_id: Option<String>) -> CmdResult<ImportWebResult> {
+    let doc = web_ingest::fetch_url(&url).await.map_err(err)?;
+    let book = save_web_doc(&state, doc.clone(), title, exam_id)?;
+    Ok(ImportWebResult { book, warning: doc.warning, pages_crawled: 1 })
+}
+
+/// A bounded crawl of a documentation site (robots.txt, ≤ 50 pages, cancellable).
+#[tauri::command]
+async fn import_site(app: tauri::AppHandle, state: State<'_, AppState>, url: String, title: Option<String>, limit: Option<usize>, max_depth: Option<u8>, exam_id: Option<String>) -> CmdResult<ImportWebResult> {
+    use tauri::Emitter;
+    state.web_cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+    let cancel = state.web_cancel.clone();
+    let app2 = app.clone();
+    let site = web_ingest::crawl_site(&url, limit.unwrap_or(25), max_depth.unwrap_or(2) as usize, cancel, move |done, total, url| {
+        let _ = app2.emit("library:web-progress", serde_json::json!({ "done": done, "total": total, "url": url }));
+    })
+    .await
+    .map_err(err)?;
+    let pages_crawled = site.pages_crawled;
+    let doc = web_ingest::PageDoc { title: site.title, url: site.url, markdown: site.markdown, warning: site.warning, source_kind: "site".into() };
+    let book = save_web_doc(&state, doc.clone(), title, exam_id)?;
+    Ok(ImportWebResult { book, warning: doc.warning, pages_crawled })
+}
+
+/// Stops the documentation crawl in progress (the button in the import bar).
+#[tauri::command]
+fn cancel_site_import(state: State<'_, AppState>) {
+    state.web_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Reads a URL into Markdown without saving it (the syllabus guide, or previews).
+#[tauri::command]
+async fn fetch_url_text(url: String) -> CmdResult<web_ingest::PageDoc> {
+    web_ingest::fetch_url(&url).await.map_err(err)
 }
 
 /// AC-32: turns a pasted exam guide into a weighted syllabus.
@@ -1996,6 +2058,10 @@ pub fn run() {
             get_exam,
             get_subject_hub,
             link_book_exam,
+            import_url,
+            import_site,
+            cancel_site_import,
+            fetch_url_text,
             create_exam,
             delete_exam,
             find_exam_guide,

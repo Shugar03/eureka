@@ -1073,6 +1073,30 @@ export interface ClassSummary {
   has_notes: boolean;
 }
 
+/** H2: a web page or YouTube video read locally (not yet in the library). */
+export interface PageDoc {
+  title: string;
+  url: string;
+  markdown: string;
+  warning?: string | null;
+  /** "url" | "site" | "youtube". */
+  source_kind: string;
+}
+
+/** What importing from the web saved into the library. */
+export interface ImportWebResult {
+  book: BookSummary;
+  warning: string | null;
+  pages_crawled: number;
+}
+
+/** Progress event payload of a docs crawl ("library:web-progress"). */
+export interface WebProgress {
+  done: number;
+  total: number;
+  url: string;
+}
+
 /** The subject hub: everything one exam/subject gathers. */
 export interface HubAction {
   /** "cards" | "review" | "topic" | "mock". */

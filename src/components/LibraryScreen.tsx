@@ -7,6 +7,7 @@ import { isOfficeDocument, LIBRARY_FILES } from "../lib/attachments";
 import { Markdown } from "./Markdown";
 import { OcrProgress, useOcrJobs } from "./OcrProgress";
 import { ReadAloud } from "./a11y/ReadAloud";
+import { WebImportBar } from "./WebImportBar";
 
 interface Props {
   /** Opens a new session to study a section. */
@@ -162,6 +163,12 @@ export function LibraryScreen({ onOpenSession }: Props) {
     }
   };
 
+  const srcBadge = (b: BookSummary | Book) => {
+    const kind = b.source_kind ?? (b.source_url ? "url" : "file");
+    const label = kind === "youtube" ? "YouTube" : kind === "site" ? "Docs" : kind === "url" ? "Web" : /\.pdf$/i.test(b.file_name) ? "PDF" : null;
+    return label ? <span className="hub-badge">{label}</span> : null;
+  };
+
   const remove = async () => {
     if (!book) return;
     if (!armed) return setArmed(true);
@@ -204,6 +211,16 @@ export function LibraryScreen({ onOpenSession }: Props) {
           />
         </label>
       </header>
+
+      <div className="library-web">
+        <WebImportBar
+          onImported={(r) => {
+            setNotice(`Listo: «${r.book.title}» quedó en la biblioteca${r.pages_crawled > 1 ? ` (${r.pages_crawled} páginas)` : ""}.`);
+            void libraryApi.list().then(setBooks);
+            void openBook(r.book.id);
+          }}
+        />
+      </div>
 
       <OcrProgress />
       {(progress || notice || error || ask) && (
@@ -251,6 +268,7 @@ export function LibraryScreen({ onOpenSession }: Props) {
                   <button className={`library-book ${book?.id === b.id ? "is-active" : ""}`} onClick={() => openBook(b.id)}>
                     <strong>{b.title}</strong>
                     <span className="muted small">
+                      {srcBadge(b)}{" "}
                       {b.pages ? `${b.pages} págs · ` : ""}
                       {b.sections} {b.sections === 1 ? "sección" : "secciones"} · {kb(b.chars)} caracteres
                       {b.scanned && !b.ocr ? ` · ${b.scanned} escaneadas` : ""}
@@ -303,7 +321,17 @@ export function LibraryScreen({ onOpenSession }: Props) {
             <article className="library-reader" aria-label="Lector">
               <div className="row-between library-reader-head">
                 <div>
-                  <span className="muted small">{book.title}</span>
+                  <span className="muted small">
+                    {book.title}
+                    {book.source_url && (
+                      <>
+                        {" · "}
+                        <a className="library-source" href={book.source_url} target="_blank" rel="noreferrer">
+                          {srcBadge(book) ?? "Fuente"}
+                        </a>
+                      </>
+                    )}
+                  </span>
                   <h2>{current.title}</h2>
                 </div>
                 <span className="row">

@@ -1320,6 +1320,38 @@ export function install() {
         if (args.linked) b.exam_ids.push(eid);
         return lib.summary(b);
       }
+      case "fetch_url_text": {
+        const url = String(args.url ?? "").trim();
+        if (!/^https?:\/\//.test(url)) throw "Solo se pueden leer páginas http/https.";
+        const yt = /youtube\.com|youtu\.be/.test(url);
+        const title = yt ? "Clase grabada — Canal" : "Guía oficial";
+        return { title, url, markdown: yt ? `# ${title}\n\n## 00:00\nTranscripción de ejemplo.` : `# ${title}\n\nUnidad 1: límites\nUnidad 2: derivadas`, source_kind: yt ? "youtube" : "url", warning: null };
+      }
+      case "import_url": {
+        const url = String(args.url ?? "").trim();
+        if (!/^https?:\/\//.test(url)) throw "Solo se pueden leer páginas http/https.";
+        if (url.includes("sin-subs")) throw "Este video de YouTube no tiene subtítulos disponibles para importar. Podés grabar la clase o pegar tus apuntes.";
+        const yt = /youtube\.com|youtu\.be/.test(url);
+        const title = String(args.title ?? "").trim() || (yt ? "Clase de YouTube" : "Documentación importada");
+        const markdown = `# ${title}\n\nContenido leído de ${url}.`;
+        const b: Book = { id: nid(), title, file_name: url.split("/").filter(Boolean).pop() ?? "web.html", created_at: new Date(++clock).toISOString(), pages: 0, scanned: [], sections: lib.sections(markdown), ocr: null, exam_ids: args.examId ? [String(args.examId)] : [], source_url: url, source_kind: yt ? "youtube" : "url" };
+        store.books.set(b.id, b);
+        store.bookMarkdown.set(b.id, markdown);
+        return { book: lib.summary(b), warning: null, pages_crawled: 1 };
+      }
+      case "import_site": {
+        const url = String(args.url ?? "").trim();
+        if (!/^https?:\/\//.test(url)) throw "Solo se pueden leer páginas http/https.";
+        const title = String(args.title ?? "").trim() || "Documentación importada";
+        const limit = Number(args.limit ?? 25);
+        const markdown = `# ${title}\n\n## 00:00\nSección de ejemplo (hasta ${limit} páginas).`;
+        const b: Book = { id: nid(), title, file_name: `${url.split("/").filter(Boolean).pop() ?? "docs"}.md`, created_at: new Date(++clock).toISOString(), pages: 0, scanned: [], sections: lib.sections(markdown), ocr: null, exam_ids: args.examId ? [String(args.examId)] : [], source_url: url, source_kind: "site" };
+        store.books.set(b.id, b);
+        store.bookMarkdown.set(b.id, markdown);
+        return { book: lib.summary(b), warning: null, pages_crawled: Math.min(3, limit) };
+      }
+      case "cancel_site_import":
+        return null;
       case "forget_source": {
         const src = args.source as { kind: "session" | "notes"; id: string; title: string };
         store.ledger.push({ source: src, at: ++clock, propositions: [], chains: [] });

@@ -108,6 +108,28 @@ export function ExamsHome({ onOpen, prefill = null }: { onOpen: (id: string) => 
     }
   };
 
+  const [urlOpen, setUrlOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const [fetching, setFetching] = useState(false);
+  const fromUrl = async () => {
+    const u = url.trim();
+    if (!u) return;
+    setFetching(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const doc = await api.fetchUrlText(u);
+      setGuide(doc.markdown);
+      setSources([]);
+      setNotice(doc.warning ?? `Guía leída de ${doc.url}. Revisala antes de armar la ruta.`);
+      if (!name.trim()) setName(doc.title.replace(/\s+[—|-]\s+.*$/, ""));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setFetching(false);
+    }
+  };
+
   const remove = async (id: string) => {
     if (armed !== id) return setArmed(id);
     setArmed(null);
@@ -203,6 +225,14 @@ export function ExamsHome({ onOpen, prefill = null }: { onOpen: (id: string) => 
               ))}
             </ul>
           )}
+          {urlOpen && (
+            <div className="row guide-url">
+              <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Pegá la URL de la guía, programa o página del examen…" aria-label="URL de la guía" disabled={fetching} onKeyDown={(e) => e.key === "Enter" && void fromUrl()} />
+              <button className="btn small" disabled={fetching || !url.trim()} onClick={() => void fromUrl()}>
+                {fetching ? "Leyendo…" : "Traer"}
+              </button>
+            </div>
+          )}
           <div className="row-between">
             <label className="btn ghost small file-pick">
               {reading ? "Leyendo archivo…" : "Cargar PDF, foto, .txt o .md"}
@@ -217,6 +247,9 @@ export function ExamsHome({ onOpen, prefill = null }: { onOpen: (id: string) => 
                 }}
               />
             </label>
+            <button className="btn ghost small" onClick={() => setUrlOpen((o) => !o)} aria-expanded={urlOpen}>
+              Traer desde URL
+            </button>
             <button className="btn primary" disabled={busy || !name.trim() || !guide.trim()} onClick={create}>
               {busy ? "Leyendo la guía…" : "Armar ruta de estudio"}
             </button>

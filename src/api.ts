@@ -26,6 +26,8 @@ import type {
   OcrPageInput,
   OcrPageText,
   LibraryHit,
+  PageDoc,
+  ImportWebResult,
   SubjectHub,
   AgentEvent,
   CardSource,
@@ -170,6 +172,8 @@ export const api = {
   getExam: (id: string) => invoke<Exam>("get_exam", { id }),
   /** The subject hub: course, dates, books, classes, decks and the next step. */
   getSubjectHub: (examId: string, today: string) => invoke<SubjectHub>("get_subject_hub", { examId, today }),
+  /** H2: reads a URL (page or YouTube transcript) without saving it. */
+  fetchUrlText: (url: string) => invoke<PageDoc>("fetch_url_text", { url }),
   createExam: (name: string, guide: string, kind: ExamKind = "certification") => invoke<Exam>("create_exam", { name, guide, kind }),
   setExamSchedule: (examId: string, slots: Slot[]) => invoke<Exam>("set_exam_schedule", { examId, slots }),
   createLanguagePath: (lang: Lang, level: string, goal: string) => invoke<Exam>("create_language_path", { lang, level, goal }),
@@ -351,6 +355,12 @@ export const libraryApi = {
   search: (query: string, limit = 10) => invoke<LibraryHit[]>("search_library", { query, limit }),
   /** Links (or unlinks) a book to a subject's hub. */
   linkExam: (bookId: string, examId: string, linked: boolean) => invoke<BookSummary>("link_book_exam", { bookId, examId, linked }),
+  /** H2: one page or YouTube video into the library (examId links it to that subject). */
+  importUrl: (url: string, title?: string, examId?: string) => invoke<ImportWebResult>("import_url", { url, title: title ?? null, examId: examId ?? null }),
+  /** H2: a bounded crawl of a documentation site (progress via "library:web-progress"). */
+  importSite: (url: string, title?: string, limit?: number, examId?: string) => invoke<ImportWebResult>("import_site", { url, title: title ?? null, limit: limit ?? null, maxDepth: null, examId: examId ?? null }),
+  /** H2: stops the crawl in progress. */
+  cancelSiteImport: () => invoke<void>("cancel_site_import"),
 };
 
 /** AC-155…157: la malla de la carrera. */

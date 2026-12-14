@@ -5,6 +5,7 @@ import { byWeight, clock, domainReadiness, examReadiness, failedTopicIds, latest
 import { isOfficeDocument } from "../../lib/attachments";
 import { textToMarkdown } from "../../lib/bookText";
 import { addPdf } from "../../lib/scanned";
+import { WebImportBar } from "../WebImportBar";
 import { CheatSheetCard } from "./CheatSheetCard";
 import { GoalCard } from "./GoalCard";
 import { PlanCard } from "./PlanCard";
@@ -222,7 +223,7 @@ export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onO
     }
   };
 
-  const sourceBadge = (b: BookSummary) => (b.source_kind === "youtube" ? "YouTube" : b.source_kind === "url" || b.source_kind === "site" ? "Web" : /\.pdf$/i.test(b.file_name) ? "PDF" : "Archivo");
+  const sourceBadge = (b: BookSummary) => (b.source_kind === "youtube" ? "YouTube" : b.source_kind === "site" ? "Docs" : b.source_kind === "url" ? "Web" : /\.pdf$/i.test(b.file_name) ? "PDF" : "Archivo");
   const studyBook = async (b: BookSummary) => {
     setError(null);
     try {
@@ -400,6 +401,7 @@ export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onO
               </div>
             </div>
             <input ref={filePick} type="file" hidden accept=".pdf,.docx,.pptx,.epub,.odt,.md,.txt" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />
+            <WebImportBar examId={exam.id} onImported={refreshHub} />
             {hub?.books.length ? (
               <ul className="hub-book-list">
                 {hub.books.map((b) => (

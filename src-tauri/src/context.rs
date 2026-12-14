@@ -95,6 +95,25 @@ pub fn compact(messages: &[Msg]) -> Vec<Msg> {
                     m.content = Some(format!("[omitido: {} de «{}»{}, {}]", if meta["action"] == "read" { "lectura" } else { "vista de la carpeta" }, meta["folder"].as_str().unwrap_or(""), meta["path"].as_str().map(|p| format!(" / {p}")).unwrap_or_default(), kb(m.content.as_deref().unwrap_or(""))));
                 }
             }
+            // H2: a link already read keeps title, url and its first sentence.
+            if m.role == "tool" && m.meta.as_ref().is_some_and(|v| v["kind"] == "read_url") {
+                let meta = m.meta.clone().unwrap_or_default();
+                let first = m
+                    .content
+                    .as_deref()
+                    .unwrap_or("")
+                    .split("\n\n")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split_inclusive(". ")
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .chars()
+                    .take(160)
+                    .collect::<String>();
+                m.content = Some(format!("Enlace leído (resumido): {} — {} · {}", meta["title"].as_str().unwrap_or(""), meta["url"].as_str().unwrap_or(""), first));
+            }
             // AC-169: research still running keeps its «en curso» line.
             if m.role == "tool" && m.meta.as_ref().is_some_and(|v| v["kind"] == "research" && v["pending"] != true) {
                 let meta = m.meta.clone().unwrap_or_default();

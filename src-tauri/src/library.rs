@@ -614,6 +614,12 @@ impl LibraryStore {
     /// `ocr`: the scanned pages already read (AC-187), the PDF's hash and the pages
     /// still to read; they're merged into the text pages before anything else.
     pub fn import(&self, title: &str, file_name: &str, markdown: &str, pages: u32, scanned: Vec<u32>, ocr: Option<(String, Vec<OcrPage>, Vec<u32>)>) -> Result<Book> {
+        self.import_with_meta(title, file_name, markdown, pages, scanned, ocr, None, Some("file".into()), vec![])
+    }
+
+    /// H2: full metadata import (web origin, optional subject link).
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_with_meta(&self, title: &str, file_name: &str, markdown: &str, pages: u32, scanned: Vec<u32>, ocr: Option<(String, Vec<OcrPage>, Vec<u32>)>, source_url: Option<String>, source_kind: Option<String>, exam_ids: Vec<String>) -> Result<Book> {
         let title = title.trim();
         if title.is_empty() {
             bail!("Poné un título.");
@@ -627,9 +633,9 @@ impl LibraryStore {
             scanned,
             sections: vec![],
             ocr: None,
-            exam_ids: vec![],
-            source_url: None,
-            source_kind: Some("file".into()),
+            exam_ids,
+            source_url,
+            source_kind,
         };
         let markdown = match ocr {
             Some((hash, read, pending)) => {

@@ -35,6 +35,7 @@ pub fn activity_label(tool: &str) -> &'static str {
         t if t == crate::research::TOOL => "Mandando a investigar en la web…",
         "library_search" => "Buscando en tu biblioteca…",
         "library_read" => "Leyendo un pasaje de tu biblioteca…",
+        "read_url" => "Leyendo el enlace…",
         "recall" => "Recordando lo que ya viste…",
         "make_cards" => "Armando tarjetas de repaso…",
         "propose_timetable" => "Armando tu horario…",
@@ -518,6 +519,33 @@ pub fn library_read(state: &AppState, s: &Session, args: &str) -> String {
     format!("«{}» · {}{note}\n\n{}\n\n(Citá esta sección como [L{}].)", book.title, book.path(sec.id), clip(&body, SECTION_CHARS), r["n"])
 }
 
+/// H2: reads a pasted link (page or YouTube transcript) fully locally, with an
+/// optional save into the library (linked to the active subject). Errors come
+/// back as text for the teacher to explain; they never fail the turn.
+async fn read_url(state: &AppState, s: &Session, args: &str) -> (String, serde_json::Value) {
+    let a: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
+    let Some(url) = a["url"].as_str().map(str::trim).filter(|u| !u.is_empty()) else {
+        return ("error: read_url necesita {\"url\": \"https://…\"}".into(), serde_json::json!({ "kind": "read_url" }));
+    };
+    let save = a["save_to_library"].as_bool().unwrap_or(false);
+    let doc = match crate::web_ingest::fetch_url(url).await {
+        Ok(d) => d,
+        Err(e) => return (format!("error: no pude leer el enlace ({e}). Explicáselo al aprendiz en una frase y proponé otra forma (pegar el texto, subir el archivo)."), serde_json::json!({ "kind": "read_url", "url": url })),
+    };
+    let mut saved: Option<String> = None;
+    if save {
+        let exam_ids = s.exam.as_ref().map(|e| vec![e.exam_id.clone()]).unwrap_or_default();
+        match state.library.import_with_meta(&doc.title, &crate::web_ingest::file_name(&doc), &doc.markdown, 0, vec![], None, Some(doc.url.clone()), Some(doc.source_kind.clone()), exam_ids) {
+            Ok(b) => saved = Some(b.id),
+            Err(e) => return (format!("Leí «{}» pero no pude guardarlo en la biblioteca ({e}).\n\n{}", doc.title, clip(&doc.markdown, 8000)), serde_json::json!({ "kind": "read_url", "title": doc.title, "url": doc.url, "source_kind": doc.source_kind, "warning": doc.warning })),
+        }
+    }
+    let body = clip(&doc.markdown, 8000);
+    let text = format!("«{}» · {}\n\n{body}", doc.title, doc.url);
+    let meta = serde_json::json!({ "kind": "read_url", "title": doc.title, "url": doc.url, "source_kind": doc.source_kind, "saved_book_id": saved, "warning": doc.warning });
+    (text, meta)
+}
+
 /// AC-169: writes finished research into the session, exactly once. From the
 /// worker (`in_turn` false) only while no turn runs; a running turn calls it
 /// itself at each step. The `running` lock is held so the two never interleave.
@@ -866,6 +894,12 @@ async fn run_steps(state: &AppState, session_id: &str, ch: &Channel<AgentEvent>,
             if call.function.name == "library_read" {
                 let r = library_read(state, &s, &call.function.arguments);
                 s.messages.push(Msg::tool(&call.id, r, None));
+                continue;
+            }
+            // H2: reading a link is IO (HTTP), so it lives here, not in tools::apply.
+            if call.function.name == "read_url" {
+                let (r, meta) = read_url(state, &s, &call.function.arguments).await;
+                s.messages.push(Msg::tool(&call.id, r, Some(meta)));
                 continue;
             }
             if call.function.name == "recall" {
