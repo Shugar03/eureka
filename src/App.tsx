@@ -390,7 +390,7 @@ function AppShell() {
             />
           )}
           {route.name === "practice" && <PracticeScreen key={visit} initialId={route.id} onOpenGraph={graph} />}
-          {route.name === "exams" && <ExamScreen key={visit} initialId={route.id} prefill={route.prefill ?? null} onOpenSession={open} onChanged={refresh} onOpenDeck={(id) => cards(id)} onOpenCode={code} />}
+          {route.name === "exams" && <ExamScreen key={visit} initialId={route.id} prefill={route.prefill ?? null} onOpenSession={open} onChanged={refresh} onOpenDeck={(id) => cards(id)} onOpenCode={code} onOpenLibrary={library} onOpenClasses={classes} onOpenAcademic={academic} />}
           {route.name === "cards" && <CardsScreen key={visit} initialId={route.id} incoming={incoming} onIncomingDone={() => setIncoming(null)} />}
           {route.name === "agenda" && <AgendaScreen onOpenExam={(id) => exams(id)} onOpenAcademic={academic} />}
           {route.name === "code" && <CodeScreen key={visit} seed={route.seed} active={visible} />}

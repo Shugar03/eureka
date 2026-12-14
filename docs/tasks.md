@@ -190,3 +190,15 @@ Con la app real (`Eureka.exe` o `npm run app`) y un proveedor configurado (rol E
 - La cita del día volvía a aparecer al recargar la ventana: ahora se recuerda en `sessionStorage` (se va al cerrar la app).
 
 **Queda:** lo que costó según la memoria de una sesión («confundió la altura con el lado») no se une con la idea del grafo que después se acertó en práctica, así que la misma idea sale en «Le cuesta» y en «Ya lo domina». Hace falta unir por significado (hoy es por palabras) o que un acierto posterior resuelva lo que costó en esa sesión.
+
+## Plan de consolidación (NotebookLM) — hitos H1–H3 — estado al 14/12/2026
+
+Plan aprobado en tres hitos independientes para cerrar las brechas detectadas frente a herramientas de consumo de fuentes (NotebookLM), apostando a la cancha propia: tutoría activa, memoria longitudinal y aprendizaje haciendo.
+
+| Hito | Contenido | Estado |
+|---|---|---|
+| **H1** | Hub unificado «Mis materias / objetivos» + menú simplificado + vinculación Biblioteca↔materia (`exam_ids`, `source_url`, `source_kind`, `search_scoped`, `get_subject_hub`, ExamView en 4 pestañas) | ✅ `9579ae8` |
+| **H2** | Ingesta web 100 % local en Rust puro (`web_ingest.rs`: SSRF guard, HTML→Markdown, crawl ≤50 págs con robots.txt y cancelación, transcripciones YouTube), comandos `import_url`/`import_site`/`cancel_site_import`/`fetch_url_text`, `WebImportBar` en Biblioteca/Hub/Exámenes y herramienta del profesor `read_url` | ✅ `0fe3e36` — pendiente revisión visual y gate completo |
+| **H3** | Loop activo interactivo: `show_plot` con `goal`/`bind`/`bars`/`field` + «Enviar este estado al profesor», `window.Eureka.reportState` en demos y código, y sincronización automática Simulacro → tarjetas SRS + grafo (0 tokens, deduplicado por `source_key`) | ⬜ pendiente |
+
+**Verificación H2:** `cargo test --lib web_ingest::` 15/15, `npx vitest run WebImportBar.test.tsx` 6/6, typecheck limpio. Pendiente: inspección visual en Chromium y suite completa (`test:unit`, `test:scripts`, `build`, `check:repo`, `cargo test --lib`).

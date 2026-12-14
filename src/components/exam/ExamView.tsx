@@ -1,7 +1,11 @@
-import { useEffect, useState } from "react";
-import { api, cardsApi, errorText } from "../../api";
-import type { Exam, ExamDomain, MockFocus, SessionSummary } from "../../types";
+import { useEffect, useRef, useState } from "react";
+import { api, cardsApi, errorText, libraryApi } from "../../api";
+import type { BookSummary, Exam, ExamDomain, MockFocus, SessionSummary, SubjectHub } from "../../types";
 import { byWeight, clock, domainReadiness, examReadiness, failedTopicIds, latestResult, localDate, pct, suggestedMinutes, topicLabel, topicState, weakestDomain } from "../../lib/exam";
+import { isOfficeDocument } from "../../lib/attachments";
+import { textToMarkdown } from "../../lib/bookText";
+import { addPdf } from "../../lib/scanned";
+import { WebImportBar } from "../WebImportBar";
 import { CheatSheetCard } from "./CheatSheetCard";
 import { GoalCard } from "./GoalCard";
 import { PlanCard } from "./PlanCard";
@@ -20,10 +24,20 @@ export interface ViewProps {
   onChanged: () => void;
   onOpenDeck: (id: string) => void;
   onOpenCode: (seed: CodeSeed) => void;
+  onOpenLibrary?: () => void;
+  onOpenClasses?: () => void;
+  onOpenAcademic?: () => void;
 }
 
-export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onOpenCode }: ViewProps) {
+type HubTab = "resumen" | "temario" | "fuentes" | "simulacros";
+
+export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onOpenCode, onOpenLibrary, onOpenClasses, onOpenAcademic }: ViewProps) {
   const [exam, setExam] = useState<Exam | null>(null);
+  const [hub, setHub] = useState<SubjectHub | null>(null);
+  const [tab, setTab] = useState<HubTab>("resumen");
+  const [libBooks, setLibBooks] = useState<BookSummary[] | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const filePick = useRef<HTMLInputElement>(null);
   const [sessions, setSessions] = useState<Map<string, SessionSummary>>(new Map());
   const [mockId, setMockId] = useState<string | null>(null);
   const [count, setCount] = useState(10);
@@ -43,7 +57,13 @@ export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onO
       .listSessions()
       .then((l) => setSessions(new Map(l.map((s) => [s.id, s]))))
       .catch(() => {});
+    refreshHub();
   }, [id]);
+
+  const refreshHub = () => {
+    // Older backends/tests without the hub still get the normal view.
+    api.getSubjectHub(id, localDate(new Date())).then(setHub).catch(() => setHub(null));
+  };
 
   if (!exam) return <div className="center muted">{error ?? "Cargando…"}</div>;
 
@@ -154,35 +174,86 @@ export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onO
     );
   }
 
+  const runNext = () => {
+    const a = hub?.next_action;
+    if (!a) return;
+    if (a.kind === "cards" && a.target_id) onOpenDeck(a.target_id);
+    else if (a.kind === "review") setReviewing(true);
+    else if (a.kind === "topic" && a.target_id) void study(a.target_id);
+    else if (a.kind === "mock") setTab("simulacros");
+  };
+
+  const linkBook = async (bookId: string, linked: boolean) => {
+    setError(null);
+    try {
+      await libraryApi.linkExam(bookId, exam.id, linked);
+      refreshHub();
+      if (libBooks) setLibBooks(await libraryApi.list());
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const openPicker = async () => {
+    if (libBooks) return setLibBooks(null);
+    try {
+      setLibBooks(await libraryApi.list());
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const upload = async (file: File) => {
+    setUploading(true);
+    setError(null);
+    try {
+      const title = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+      const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+      const saved = isPdf
+        ? (await addPdf(file, title, { confirm: (pages, estimate) => Promise.resolve(window.confirm(`«${file.name}» parece tener ${pages} páginas escaneadas (${estimate}). ¿Agregarlo igual y leerlo con OCR después?`)) })).book
+        : isOfficeDocument(file)
+          ? await libraryApi.importDocument(title, file.name, new Uint8Array(await file.arrayBuffer()))
+          : await libraryApi.import(title, file.name, /\.md$/i.test(file.name) ? await file.text() : textToMarkdown(await file.text()), 0, []);
+      await libraryApi.linkExam(saved.id, exam.id, true);
+      refreshHub();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const sourceBadge = (b: BookSummary) => (b.source_kind === "youtube" ? "YouTube" : b.source_kind === "site" ? "Docs" : b.source_kind === "url" ? "Web" : /\.pdf$/i.test(b.file_name) ? "PDF" : "Archivo");
+  const studyBook = async (b: BookSummary) => {
+    setError(null);
+    try {
+      const s = await api.startChat(`Quiero estudiar «${b.title}» para ${exam.name}. Buscá en mi biblioteca con library_search y explicame lo más importante.`);
+      onChanged();
+      onOpenSession(s.id);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
   const result = latestResult(exam);
   const readiness = examReadiness(exam, sessions);
+  const tabs: { id: HubTab; label: string }[] = [
+    { id: "resumen", label: "Resumen" },
+    { id: "temario", label: "Temario y clases" },
+    { id: "fuentes", label: `Fuentes${hub?.books.length ? ` (${hub.books.length})` : ""}` },
+    { id: "simulacros", label: "Simulacros y repaso" },
+  ];
   return (
     <div className="practice-screen">
       {header()}
       <div className="practice-body">
-        <section className="card readiness" aria-label="Preparación">
-          <div className="row-between">
-            <div>
-              <h2>Preparación estimada</h2>
-              <p className="muted small">
-                Mitad temas estudiados, mitad resultado del último simulacro, ponderado por el peso de cada dominio.
-                {!result && " Hacé un simulacro para medirte."}
-              </p>
-            </div>
-            <span className="readiness-value" data-testid="readiness">
-              {pct(readiness)}
-            </span>
-          </div>
-          <div className="bar" aria-hidden>
-            <span style={{ width: pct(readiness) }} />
-          </div>
-        </section>
-
-        <GoalCard key={exam.updated_at} exam={exam} onSaved={setExam} />
-
-        <PlanCard exam={exam} sessions={sessions} onStudy={study} />
-
-        <ScheduleCard exam={exam} onSaved={setExam} />
+        <div className="tabs hub-tabs" role="tablist" aria-label="Secciones de la materia">
+          {tabs.map((t) => (
+            <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "is-active" : ""} onClick={() => setTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
 
         {error && (
           <div className="error" role="alert">
@@ -190,9 +261,76 @@ export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onO
           </div>
         )}
 
-        <section aria-label="Ruta de estudio" className="exam-path">
-          <h2>Ruta de estudio</h2>
-          {byWeight(exam.domains).map((d) => (
+        {tab === "resumen" && (
+          <>
+            <section className="card readiness" aria-label="Preparación">
+              <div className="row-between">
+                <div>
+                  <h2>Preparación estimada</h2>
+                  <p className="muted small">
+                    Mitad temas estudiados, mitad resultado del último simulacro, ponderado por el peso de cada dominio.
+                    {!result && " Hacé un simulacro para medirte."}
+                  </p>
+                </div>
+                <span className="readiness-value" data-testid="readiness">
+                  {pct(readiness)}
+                </span>
+              </div>
+              <div className="bar" aria-hidden>
+                <span style={{ width: pct(readiness) }} />
+              </div>
+            </section>
+
+            {hub && (
+              <section className="card hub-next" aria-label="Siguiente paso">
+                <div className="row-between">
+                  <div>
+                    <h2>{hub.next_action.label}</h2>
+                    <p className="muted small">{hub.next_action.detail}</p>
+                    {hub.weak_topics.length > 0 && <p className="muted small">A reforzar: {hub.weak_topics.join(" · ")}</p>}
+                  </div>
+                  <button className="btn primary" onClick={runNext}>
+                    Empezar
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {hub && hub.upcoming_dates.length > 0 && (
+              <section className="card" aria-label="Fechas próximas">
+                <div className="row-between">
+                  <h2>Fechas próximas{hub.course ? ` · ${hub.course.name}` : ""}</h2>
+                  {onOpenAcademic && (
+                    <button className="link small" onClick={onOpenAcademic}>
+                      Mi cursada
+                    </button>
+                  )}
+                </div>
+                <ul className="hub-date-list">
+                  {hub.upcoming_dates.map((d) => (
+                    <li key={d.id}>
+                      <strong>{d.title}</strong>
+                      <span className="muted small">
+                        {d.kind} · {d.date}
+                        {d.time ? ` ${d.time}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            <GoalCard key={exam.updated_at} exam={exam} onSaved={setExam} />
+            <PlanCard exam={exam} sessions={sessions} onStudy={study} />
+            <ScheduleCard exam={exam} onSaved={setExam} />
+          </>
+        )}
+
+        {tab === "temario" && (
+          <>
+            <section aria-label="Ruta de estudio" className="exam-path">
+              <h2>Ruta de estudio</h2>
+              {byWeight(exam.domains).map((d) => (
             <DomainCard
               key={d.id}
               domain={d}
@@ -213,7 +351,130 @@ export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onO
               }
             />
           ))}
-        </section>
+            </section>
+
+            <section className="card" aria-label="Clases grabadas">
+              <div className="row-between">
+                <div>
+                  <h2>Clases grabadas</h2>
+                  <p className="muted small">Grabaciones y apuntes del curso vinculado a esta materia.</p>
+                </div>
+                {onOpenClasses && (
+                  <button className="btn ghost small" onClick={onOpenClasses}>
+                    Ir a Clases
+                  </button>
+                )}
+              </div>
+              {hub?.classes.length ? (
+                <ul className="hub-class-list">
+                  {hub.classes.map((c) => (
+                    <li key={c.id}>
+                      <strong>{c.title}</strong>
+                      <span className="muted small">
+                        {c.day} · {clock(c.seconds)}
+                        {c.has_notes ? " · con apuntes" : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted small">No hay clases grabadas de esta materia todavía{onOpenClasses ? "" : "."}</p>
+              )}
+            </section>
+          </>
+        )}
+
+        {tab === "fuentes" && (
+          <section className="card" aria-label="Fuentes">
+            <div className="row-between">
+              <div>
+                <h2>Fuentes de esta materia</h2>
+                <p className="muted small">Los libros vinculados se citan primero cuando el profesor busca en tu biblioteca.</p>
+              </div>
+              <div className="row">
+                <button className="btn ghost small" onClick={openPicker}>
+                  {libBooks ? "Cerrar" : "Vincular libro de la biblioteca"}
+                </button>
+                <button className="btn small" disabled={uploading} onClick={() => filePick.current?.click()}>
+                  {uploading ? "Subiendo…" : "+ Subir archivo a esta materia"}
+                </button>
+              </div>
+            </div>
+            <input ref={filePick} type="file" hidden accept=".pdf,.docx,.pptx,.epub,.odt,.md,.txt" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />
+            <WebImportBar examId={exam.id} onImported={refreshHub} />
+            {hub?.books.length ? (
+              <ul className="hub-book-list">
+                {hub.books.map((b) => (
+                  <li key={b.id}>
+                    <div className="hub-book-main">
+                      <strong>{b.title}</strong>
+                      <span className="muted small">
+                        <span className="hub-badge">{sourceBadge(b)}</span> {b.sections} {b.sections === 1 ? "sección" : "secciones"} · {b.file_name}
+                      </span>
+                    </div>
+                    <span className="row">
+                      <button className="btn ghost small" onClick={() => void studyBook(b)}>
+                        Estudiar
+                      </button>
+                      <button className="btn ghost small" onClick={() => void linkBook(b.id, false)}>
+                        Desvincular
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted small">Todavía no hay fuentes vinculadas{onOpenLibrary ? "" : "."}</p>
+            )}
+            {libBooks && (
+              <ul className="hub-book-list hub-picker" aria-label="Libros de la biblioteca">
+                {libBooks.filter((b) => !(b.exam_ids ?? []).includes(exam.id)).map((b) => (
+                  <li key={b.id}>
+                    <div className="hub-book-main">
+                      <strong>{b.title}</strong>
+                      <span className="muted small">{b.sections} secciones · {b.file_name}</span>
+                    </div>
+                    <button className="btn small" onClick={() => void linkBook(b.id, true)}>
+                      Vincular
+                    </button>
+                  </li>
+                ))}
+                {libBooks.every((b) => (b.exam_ids ?? []).includes(exam.id)) && <li className="muted small">Todos los libros de tu biblioteca ya están vinculados.</li>}
+                {libBooks.length === 0 && <li className="muted small">Tu biblioteca está vacía{onOpenLibrary ? "" : "."}</li>}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {tab === "simulacros" && (
+          <>
+            <section className="card" aria-label="Tarjetas de memoria">
+              {hub?.decks.length ? (
+                hub.decks.map((d) => (
+                  <div className="row-between" key={d.id}>
+                    <div>
+                      <h2>{d.name}</h2>
+                      <p className="muted small">
+                        {d.total} tarjetas · {d.new} nuevas · {d.due} para hoy
+                      </p>
+                    </div>
+                    <button className="btn primary" onClick={() => onOpenDeck(d.id)}>
+                      Repasar tarjetas
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="row-between">
+                  <div>
+                    <h2>Tarjetas de memoria</h2>
+                    <p className="muted small">20 tarjetas con lo que hay que memorizar del temario y lo que venís fallando, para repasar unos minutos por día.</p>
+                  </div>
+                  <button className="btn" disabled={busy} onClick={makeCards}>
+                    {hub ? "Generar mazo SRS" : "Crear tarjetas"}
+                  </button>
+                </div>
+              )}
+            </section>
 
         <section className="card" aria-label="Simulacros">
           <h2>Simulacros</h2>
@@ -318,18 +579,6 @@ export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onO
 
         <CheatSheetCard exam={exam} onChanged={setExam} />
 
-        <section className="card" aria-label="Tarjetas de memoria">
-          <div className="row-between">
-            <div>
-              <h2>Tarjetas de memoria</h2>
-              <p className="muted small">20 tarjetas con lo que hay que memorizar del temario y lo que venís fallando, para repasar unos minutos por día.</p>
-            </div>
-            <button className="btn" disabled={busy} onClick={makeCards}>
-              Crear tarjetas
-            </button>
-          </div>
-        </section>
-
         <section className="card" aria-label="Repaso de falladas">
           <div className="row-between">
             <div>
@@ -345,6 +594,8 @@ export function ExamView({ id, onBack, onOpenSession, onChanged, onOpenDeck, onO
             </button>
           </div>
         </section>
+          </>
+        )}
       </div>
     </div>
   );

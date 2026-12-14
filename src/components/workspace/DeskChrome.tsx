@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import logo from "../../../assets/brand/eureka-mark-filled.svg";
 import { mmss, remaining } from "../../lib/pomodoro";
+import { AMBIENT_OPTIONS } from "../../lib/ambient";
 import type { SessionSummary } from "../../types";
 import { Icon, type IconName } from "../Icon";
 import { SessionList } from "../SessionList";
@@ -28,12 +29,46 @@ const groups: Record<"study" | "more", Destination[]> = {
   ],
 };
 
+// "Más" shows the secondary destinations in two titled subsections.
+const moreSections: { title: string; items: Destination[] }[] = [
+  {
+    title: "Herramientas de estudio",
+    items: [
+      [{ name: "sessions" }, "cards", "Tu historial de conversaciones."],
+      [{ name: "routes", id: null }, "route", "Seguí un camino de varias clases."],
+      [{ name: "practice", id: null }, "pencil", "Poné a prueba una idea con un problema."],
+      [{ name: "cards", id: null }, "cards", "Repasá lo que querés recordar."],
+      [{ name: "language" }, "globe", "Practicá escuchar y hablar."],
+    ],
+  },
+  {
+    title: "Organización y seguimiento",
+    items: [
+      [{ name: "agenda" }, "calendar", "Tus próximas clases y fechas."],
+      [{ name: "academic" }, "cap", "Materias, horarios y carrera."],
+      [{ name: "classes" }, "mic", "Grabaciones y apuntes de clase."],
+      [{ name: "progress" }, "spark", "Mirá lo que fuiste aprendiendo."],
+      [{ name: "graph" }, "graph", "Explorá cómo se conectan tus ideas."],
+      [{ name: "companion" }, "heart", "Un espacio para hablar de cómo estás."],
+    ],
+  },
+];
+// Any secondary route lights up the "Más" button on the rail.
+const MORE_ROUTES = new Set(moreSections.flatMap((s) => s.items.map(([r]) => r.name)));
+
 export function DeskIndex({ section, open }: { section: keyof typeof groups; open: (r: Route) => void }) {
+  const list = (items: Destination[]) => items.map(([r, icon, hint]) => <button key={r.name} onClick={() => open(r)}>
+    <Icon name={icon} /><span><strong>{routeTitle(r)}</strong><small>{hint}</small></span><Icon name="arrow" />
+  </button>);
+  if (section === "more") {
+    return <section className="desk-index"><p className="desk-kicker">Mesa de estudio</p>
+      <h1>Más herramientas</h1>
+      {moreSections.map((s) => <div key={s.title} className="desk-index-group"><h2 className="desk-index-h">{s.title}</h2>{list(s.items)}</div>)}
+    </section>;
+  }
   return <section className="desk-index"><p className="desk-kicker">Mesa de estudio</p>
-    <h1>{section === "study" ? "Estudiar" : "Más herramientas"}</h1>
-    {groups[section].map(([r, icon, hint]) => <button key={r.name} onClick={() => open(r)}>
-      <Icon name={icon} /><span><strong>{routeTitle(r)}</strong><small>{hint}</small></span><Icon name="arrow" />
-    </button>)}</section>;
+    <h1>Estudiar</h1>
+    {list(groups.study)}</section>;
 }
 
 export function DeskSessions({ sessions, open, refresh, deleted }: { sessions: SessionSummary[]; open: (id: string) => void; refresh: () => void; deleted: (id: string) => void }) {
@@ -48,17 +83,24 @@ export function DeskSessions({ sessions, open, refresh, deleted }: { sessions: S
 function DeskClock() {
   const p = usePomodoro();
   const dialog = useRef<HTMLDialogElement>(null);
-  return <><button className="desk-clock" onClick={() => dialog.current?.showModal()} aria-label={`Abrir Pomodoro: ${mmss(remaining(p.state, p.now))}`} data-running={p.state.running} title={p.state.running ? "Pomodoro en marcha" : "Controles de foco"}>
+  const ambient = AMBIENT_OPTIONS.find((o) => o.id === p.ambient)?.label;
+  const title = p.state.running ? `Pomodoro en marcha${ambient ? ` · ${ambient}` : ""}` : ambient ? `Ambiente: ${ambient}` : "Controles de foco";
+  return <><button className="desk-clock" onClick={() => dialog.current?.showModal()} aria-label={`Abrir Pomodoro: ${mmss(remaining(p.state, p.now))}`} data-running={p.state.running} data-ambient={p.ambient ? "on" : undefined} title={title}>
     <Icon name="tomato" />{mmss(remaining(p.state, p.now))}
   </button><dialog className="desk-dialog" ref={dialog} aria-label="Controles de foco"><form method="dialog"><strong>Foco</strong><button autoFocus className="btn small">Cerrar</button></form><PomodoroWidget /></dialog></>;
 }
 
 export function DeskRail({ route, open, settings }: { route: Route; open: (r: Route) => void; settings: () => void }) {
-  const entries: [Route, IconName][] = [[{ name: "home" }, "home"], [{ name: "sessions" }, "cards"], [{ name: "study" }, "pencil"], [{ name: "library" }, "book"], [{ name: "code", seed: null }, "code"], [{ name: "more" }, "menu"]];
-  return <nav className="desk-rail" aria-label="Navegación"><div className="desk-rail-main">{entries.map(([r, icon]) => {
-    const group = r.name === "study" || r.name === "more" ? groups[r.name] : [];
-    const active = route.name === r.name || group.some(([item]) => item.name === route.name) || (r.name === "sessions" && route.name === "session");
-    return <button key={r.name} aria-current={active ? "location" : undefined} onClick={() => open(r)}><Icon name={icon} size={20} />{routeTitle(r)}</button>;
+  const entries: [Route, IconName, string][] = [
+    [{ name: "home" }, "home", "Inicio"],
+    [{ name: "exams", id: null }, "target", "Materias"],
+    [{ name: "library" }, "book", "Biblioteca"],
+    [{ name: "code", seed: null }, "code", "Código"],
+    [{ name: "more" }, "menu", "Más"],
+  ];
+  return <nav className="desk-rail" aria-label="Navegación"><div className="desk-rail-main">{entries.map(([r, icon, label]) => {
+    const active = route.name === r.name || (r.name === "more" && MORE_ROUTES.has(route.name)) || (r.name === "more" && route.name === "session");
+    return <button key={r.name} aria-current={active ? "location" : undefined} onClick={() => open(r)}><Icon name={icon} size={20} />{label}</button>;
   })}</div><div className="desk-rail-foot"><DeskClock /><button aria-current={route.name === "settings" ? "location" : undefined} onClick={settings}><Icon name="gear" />Ajustes</button></div></nav>;
 }
 

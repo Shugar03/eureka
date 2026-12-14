@@ -7,19 +7,19 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4580,
-          "tools": 4611,
+          "system": 4635,
+          "tools": 4716,
           "history": 16,
           "state": 118,
-          "total": 9325
+          "total": 9485
         }
       ],
       "turn": {
-        "system": 4580,
-        "tools": 4611,
+        "system": 4635,
+        "tools": 4716,
         "history": 16,
         "state": 118,
-        "total": 9325
+        "total": 9485
       },
       "cached_prefix": 0
     },
@@ -31,28 +31,28 @@
       "calls": 2,
       "per_call": [
         {
-          "system": 4580,
-          "tools": 4611,
+          "system": 4635,
+          "tools": 4716,
           "history": 67,
           "state": 118,
-          "total": 9376
+          "total": 9536
         },
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 158,
           "state": 66,
-          "total": 8267
+          "total": 8427
         }
       ],
       "turn": {
-        "system": 8957,
-        "tools": 8277,
+        "system": 9067,
+        "tools": 8487,
         "history": 225,
         "state": 184,
-        "total": 17643
+        "total": 17963
       },
-      "cached_prefix": 9207
+      "cached_prefix": 9367
     },
     "03-diagnostico": {
       "phases": [
@@ -61,21 +61,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 281,
           "state": 66,
-          "total": 8390
+          "total": 8550
         }
       ],
       "turn": {
-        "system": 4377,
-        "tools": 3666,
+        "system": 4432,
+        "tools": 3771,
         "history": 281,
         "state": 66,
-        "total": 8390
+        "total": 8550
       },
-      "cached_prefix": 8201
+      "cached_prefix": 8361
     },
     "04-diagnostico-a-plan": {
       "phases": [
@@ -85,28 +85,28 @@
       "calls": 2,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 502,
           "state": 78,
-          "total": 8623
+          "total": 8783
         },
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 650,
           "state": 98,
-          "total": 8791
+          "total": 8951
         }
       ],
       "turn": {
-        "system": 8754,
-        "tools": 7332,
+        "system": 8864,
+        "tools": 7542,
         "history": 1152,
         "state": 176,
-        "total": 17414
+        "total": 17734
       },
-      "cached_prefix": 16869
+      "cached_prefix": 17189
     },
     "05-ensenar-diagrama-demo": {
       "phases": [
@@ -116,28 +116,28 @@
       "calls": 2,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 967,
           "state": 236,
-          "total": 9246
+          "total": 9406
         },
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 1046,
           "state": 236,
-          "total": 9325
+          "total": 9485
         }
       ],
       "turn": {
-        "system": 8754,
-        "tools": 7332,
+        "system": 8864,
+        "tools": 7542,
         "history": 2013,
         "state": 472,
-        "total": 18571
+        "total": 18891
       },
-      "cached_prefix": 17703
+      "cached_prefix": 18023
     },
     "06-ensenar-chequeo": {
       "phases": [
@@ -146,21 +146,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 1381,
           "state": 236,
-          "total": 9660
+          "total": 9820
         }
       ],
       "turn": {
-        "system": 4377,
-        "tools": 3666,
+        "system": 4432,
+        "tools": 3771,
         "history": 1381,
         "state": 236,
-        "total": 9660
+        "total": 9820
       },
-      "cached_prefix": 9089
+      "cached_prefix": 9249
     },
     "07-ensenar-a-cierre": {
       "phases": [
@@ -170,28 +170,28 @@
       "calls": 2,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 1637,
           "state": 237,
-          "total": 9917
+          "total": 10077
         },
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 1855,
           "state": 235,
-          "total": 10133
+          "total": 10293
         }
       ],
       "turn": {
-        "system": 8754,
-        "tools": 7332,
+        "system": 8864,
+        "tools": 7542,
         "history": 3492,
         "state": 472,
-        "total": 20050
+        "total": 20370
       },
-      "cached_prefix": 19104
+      "cached_prefix": 19424
     },
     "08-cierre": {
       "phases": [
@@ -200,21 +200,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 1900,
           "state": 235,
-          "total": 10178
+          "total": 10338
         }
       ],
       "turn": {
-        "system": 4377,
-        "tools": 3666,
+        "system": 4432,
+        "tools": 3771,
         "history": 1900,
         "state": 235,
-        "total": 10178
+        "total": 10338
       },
-      "cached_prefix": 9898
+      "cached_prefix": 10058
     },
     "09-memoria-en-segundo-plano": {
       "phases": [
@@ -277,21 +277,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 32430,
           "state": 180,
-          "total": 40653
+          "total": 40813
         }
       ],
       "turn": {
-        "system": 4377,
-        "tools": 3666,
+        "system": 4432,
+        "tools": 3771,
         "history": 32430,
         "state": 180,
-        "total": 40653
+        "total": 40813
       },
-      "cached_prefix": 8043
+      "cached_prefix": 8203
     },
     "12-sesion-larga-b": {
       "phases": [
@@ -300,21 +300,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 21748,
           "state": 180,
-          "total": 29971
+          "total": 30131
         }
       ],
       "turn": {
-        "system": 4377,
-        "tools": 3666,
+        "system": 4432,
+        "tools": 3771,
         "history": 21748,
         "state": 180,
-        "total": 29971
+        "total": 30131
       },
-      "cached_prefix": 8059
+      "cached_prefix": 8219
     },
     "13-sesion-larga-c": {
       "phases": [
@@ -323,21 +323,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 22031,
           "state": 180,
-          "total": 30254
+          "total": 30414
         }
       ],
       "turn": {
-        "system": 4377,
-        "tools": 3666,
+        "system": 4432,
+        "tools": 3771,
         "history": 22031,
         "state": 180,
-        "total": 30254
+        "total": 30414
       },
-      "cached_prefix": 29791
+      "cached_prefix": 29951
     },
     "14-sesion-larga-d": {
       "phases": [
@@ -346,21 +346,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 22314,
           "state": 180,
-          "total": 30537
+          "total": 30697
         }
       ],
       "turn": {
-        "system": 4377,
-        "tools": 3666,
+        "system": 4432,
+        "tools": 3771,
         "history": 22314,
         "state": 180,
-        "total": 30537
+        "total": 30697
       },
-      "cached_prefix": 30074
+      "cached_prefix": 30234
     },
     "15-sesion-larga-e": {
       "phases": [
@@ -369,21 +369,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 22597,
           "state": 180,
-          "total": 30820
+          "total": 30980
         }
       ],
       "turn": {
-        "system": 4377,
-        "tools": 3666,
+        "system": 4432,
+        "tools": 3771,
         "history": 22597,
         "state": 180,
-        "total": 30820
+        "total": 30980
       },
-      "cached_prefix": 30357
+      "cached_prefix": 30517
     },
     "16-sesion-larga-f": {
       "phases": [
@@ -392,21 +392,21 @@
       "calls": 1,
       "per_call": [
         {
-          "system": 4377,
-          "tools": 3666,
+          "system": 4432,
+          "tools": 3771,
           "history": 22880,
           "state": 180,
-          "total": 31103
+          "total": 31263
         }
       ],
       "turn": {
-        "system": 4377,
-        "tools": 3666,
+        "system": 4432,
+        "tools": 3771,
         "history": 22880,
         "state": 180,
-        "total": 31103
+        "total": 31263
       },
-      "cached_prefix": 30640
+      "cached_prefix": 30800
     }
   },
   "tools": {
@@ -424,6 +424,7 @@
     "propose_practice": 145,
     "propose_route": 236,
     "propose_timetable": 473,
+    "read_url": 106,
     "recall": 183,
     "record_finding": 101,
     "research": 152,
@@ -471,7 +472,7 @@
     "remember_session": 344,
     "research": 240,
     "route_plan": 650,
-    "shared": 2454,
+    "shared": 2509,
     "summarize_history": 248,
     "teach": 799,
     "vision_transcribe": 211

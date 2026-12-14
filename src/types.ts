@@ -598,6 +598,11 @@ export interface Book {
   sections: BookSection[];
   /** AC-187: pages read with OCR on this PC. */
   ocr?: OcrInfo | null;
+  /** Subjects/exams this book is a source for. */
+  exam_ids?: string[];
+  source_url?: string | null;
+  /** "file" | "url" | "site" | "youtube". */
+  source_kind?: string | null;
 }
 
 export interface OcrInfo {
@@ -641,6 +646,9 @@ export interface BookSummary {
   scanned: number;
   chars: number;
   ocr?: OcrStatus | null;
+  exam_ids?: string[];
+  source_url?: string | null;
+  source_kind?: string | null;
 }
 
 export interface LibraryHit {
@@ -1063,6 +1071,50 @@ export interface ClassSummary {
   seconds: number;
   parts: number;
   has_notes: boolean;
+}
+
+/** H2: a web page or YouTube video read locally (not yet in the library). */
+export interface PageDoc {
+  title: string;
+  url: string;
+  markdown: string;
+  warning?: string | null;
+  /** "url" | "site" | "youtube". */
+  source_kind: string;
+}
+
+/** What importing from the web saved into the library. */
+export interface ImportWebResult {
+  book: BookSummary;
+  warning: string | null;
+  pages_crawled: number;
+}
+
+/** Progress event payload of a docs crawl ("library:web-progress"). */
+export interface WebProgress {
+  done: number;
+  total: number;
+  url: string;
+}
+
+/** The subject hub: everything one exam/subject gathers. */
+export interface HubAction {
+  /** "cards" | "review" | "topic" | "mock". */
+  kind: string;
+  label: string;
+  detail: string;
+  target_id?: string;
+}
+
+export interface SubjectHub {
+  exam: Exam;
+  course: Course | null;
+  upcoming_dates: DateItem[];
+  books: BookSummary[];
+  classes: ClassSummary[];
+  decks: DeckSummary[];
+  weak_topics: string[];
+  next_action: HubAction;
 }
 
 /** AC-141: a day with study, for the kind streak. */

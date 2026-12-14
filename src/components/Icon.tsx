@@ -106,6 +106,32 @@ const PATHS = {
       <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" />
     </>
   ),
+  storm: (
+    <>
+      <path d="M6.5 15a4.5 4.5 0 0 1-.9-8.9A6 6 0 0 1 17 8.5 4.5 4.5 0 0 1 17.5 15z" />
+      <path d="M8 18l-1 2.5M12.5 18l-1 2.5M17 18l-1 2.5" />
+    </>
+  ),
+  waterfall: <path d="M4 4v4a4 4 0 0 0 4 4h0a4 4 0 0 1 4 4v4M12 4v2a4 4 0 0 0 4 4h4M20 12v8M4 12v4a4 4 0 0 0 4 4" />,
+  noise: <path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4" />,
+  coffee: (
+    <>
+      <path d="M5 10h11v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4v-5z" />
+      <path d="M16 11h2a2.5 2.5 0 0 1 0 5h-2M3.5 21h15M8.5 4c0 1 .8 1 .8 2M12.5 4c0 1 .8 1 .8 2" />
+    </>
+  ),
+  waves: <path d="M2.5 9c2.4-2.4 4.8-2.4 7.2 0s4.8 2.4 7.2 0 4.3-2.2 6.6-.6M2.5 15c2.4-2.4 4.8-2.4 7.2 0s4.8 2.4 7.2 0 4.3-2.2 6.6-.6" />,
+  train: (
+    <>
+      <rect x="6" y="3" width="12" height="14" rx="3" />
+      <path d="M6 11h12M9.5 6.5h5M9.5 20.5L7 23M14.5 20.5L17 23M5 23h14" />
+      <circle cx="9.5" cy="14" r="0.4" fill="currentColor" />
+      <circle cx="14.5" cy="14" r="0.4" fill="currentColor" />
+    </>
+  ),
+  brownNoise: <path d="M4 11v2M8 9.5v5M12 8v8M16 10v4M20 11v2" />,
+  chevron: <path d="M6 9l6 6 6-6" />,
+  volume: <path d="M4 10v4h3l4 3.5v-11L7 10H4zM15 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />,
   half: (
     <>
       <circle cx="12" cy="12" r="8.5" />

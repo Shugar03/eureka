@@ -53,6 +53,15 @@ pub struct Book {
     /// AC-187: pages read with OCR on this PC (they may have errors).
     #[serde(default)]
     pub ocr: Option<OcrInfo>,
+    /// Subjects/exams this book is a source for (linked from the subject hub).
+    #[serde(default)]
+    pub exam_ids: Vec<String>,
+    /// Where it came from, when it wasn't a local file.
+    #[serde(default)]
+    pub source_url: Option<String>,
+    /// "file" | "url" | "site" | "youtube".
+    #[serde(default)]
+    pub source_kind: Option<String>,
 }
 
 /// AC-187: what OCR read of a book, and what's still to read.
@@ -104,6 +113,9 @@ pub struct BookSummary {
     pub scanned: usize,
     pub chars: usize,
     pub ocr: Option<OcrStatus>,
+    pub exam_ids: Vec<String>,
+    pub source_url: Option<String>,
+    pub source_kind: Option<String>,
 }
 
 impl Book {
@@ -118,6 +130,9 @@ impl Book {
             scanned: self.scanned.len(),
             chars: self.sections.iter().map(|s| s.markdown.len()).sum(),
             ocr: self.ocr.as_ref().map(|o| OcrStatus { layout_version: o.layout_version, hash: o.hash.clone(), read: o.pages.len(), pending: o.pending.clone(), review: o.review.len() }),
+            exam_ids: self.exam_ids.clone(),
+            source_url: self.source_url.clone(),
+            source_kind: self.source_kind.clone(),
         }
     }
 
@@ -378,6 +393,8 @@ struct BookIndex {
     /// Per chunk: term → frequency (section title words count double).
     tf: Vec<HashMap<String, f64>>,
     len: Vec<f64>,
+    /// Subjects this book is linked to (a gentle boost in scoped searches).
+    exam_ids: Vec<String>,
 }
 
 impl BookIndex {
@@ -397,7 +414,7 @@ impl BookIndex {
             len.push(m.values().sum());
             tf.push(m);
         }
-        Self { id: b.id.clone(), created_at: b.created_at, title: b.title.clone(), paths, chunks, tf, len }
+        Self { id: b.id.clone(), created_at: b.created_at, title: b.title.clone(), paths, chunks, tf, len, exam_ids: b.exam_ids.clone() }
     }
 }
 
@@ -490,6 +507,12 @@ impl Index {
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Vec<Hit> {
+        self.search_scoped(query, limit, None)
+    }
+
+    /// Same BM25 ranking; hits from books linked to `preferred_exam_id` get a
+    /// gentle boost so the subject's sources rank first without hiding the rest.
+    pub fn search_scoped(&self, query: &str, limit: usize, preferred_exam_id: Option<&str>) -> Vec<Hit> {
         let q: HashSet<String> = terms(query).into_iter().collect();
         if q.is_empty() || self.chunks == 0 {
             return vec![];
@@ -514,6 +537,7 @@ impl Index {
                         Some(idf * f * (k1 + 1.0) / (f + k1 * (1.0 - b + b * book.len[i] / avg)))
                     })
                     .sum();
+                let s = if preferred_exam_id.is_some_and(|e| book.exam_ids.iter().any(|x| x == e)) { s * 1.35 } else { s };
                 if s > 0.0 {
                     scored.push((s, bi, i));
                 }
@@ -590,6 +614,12 @@ impl LibraryStore {
     /// `ocr`: the scanned pages already read (AC-187), the PDF's hash and the pages
     /// still to read; they're merged into the text pages before anything else.
     pub fn import(&self, title: &str, file_name: &str, markdown: &str, pages: u32, scanned: Vec<u32>, ocr: Option<(String, Vec<OcrPage>, Vec<u32>)>) -> Result<Book> {
+        self.import_with_meta(title, file_name, markdown, pages, scanned, ocr, None, Some("file".into()), vec![])
+    }
+
+    /// H2: full metadata import (web origin, optional subject link).
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_with_meta(&self, title: &str, file_name: &str, markdown: &str, pages: u32, scanned: Vec<u32>, ocr: Option<(String, Vec<OcrPage>, Vec<u32>)>, source_url: Option<String>, source_kind: Option<String>, exam_ids: Vec<String>) -> Result<Book> {
         let title = title.trim();
         if title.is_empty() {
             bail!("Poné un título.");
@@ -603,6 +633,9 @@ impl LibraryStore {
             scanned,
             sections: vec![],
             ocr: None,
+            exam_ids,
+            source_url,
+            source_kind,
         };
         let markdown = match ocr {
             Some((hash, read, pending)) => {
@@ -731,6 +764,27 @@ impl LibraryStore {
     pub fn search(&self, query: &str, limit: usize) -> Vec<Hit> {
         self.index().search(query, limit)
     }
+
+    /// Links (or unlinks) a book to a subject's hub; kept in the book's JSON
+    /// and in the live index, so scoped searches prefer it right away.
+    pub fn set_book_exam(&self, book_id: &str, exam_id: &str, linked: bool) -> Result<BookSummary> {
+        let mut book = self.load(book_id)?;
+        if linked {
+            if !book.exam_ids.iter().any(|x| x == exam_id) {
+                book.exam_ids.push(exam_id.to_string());
+            }
+        } else {
+            book.exam_ids.retain(|x| x != exam_id);
+        }
+        let path = self.json(&book.id)?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_string(&book)?)?;
+        std::fs::rename(tmp, &path)?;
+        if let Some(index) = self.index.lock().unwrap().as_mut() {
+            Arc::make_mut(index).upsert(&book);
+        }
+        Ok(book.summary())
+    }
 }
 
 #[cfg(test)]
@@ -751,7 +805,7 @@ mod tests {
         assert_eq!(titles, ["Capítulo 1: Derivadas", "1.1 La recta tangente", "Capítulo 2: Integrales"]);
         assert_eq!(s.iter().map(|x| x.page).collect::<Vec<_>>(), [Some(1), Some(2), Some(3)]);
         assert!(s[1].markdown.starts_with("<!-- p:2 -->"), "a section keeps the page it starts on");
-        let book = Book { id: "b".into(), title: "Cálculo".into(), file_name: "c.pdf".into(), created_at: Utc::now(), pages: 3, scanned: vec![], sections: s, ocr: None };
+        let book = Book { id: "b".into(), title: "Cálculo".into(), file_name: "c.pdf".into(), created_at: Utc::now(), pages: 3, scanned: vec![], sections: s, ocr: None, exam_ids: vec![], source_url: None, source_kind: None };
         assert_eq!(book.path(1), "Capítulo 1: Derivadas › 1.1 La recta tangente");
         let c = chunks(&book);
         assert_eq!(c[1].page, Some(2));
@@ -1001,6 +1055,43 @@ mod tests {
         let t = std::time::Instant::now();
         st.search("energía", 5);
         assert!(t.elapsed().as_millis() < 200, "searching again reuses the index");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn set_book_exam_links_and_unlinks_across_reloads() {
+        let (st, dir) = store();
+        let b = st.import("Cálculo", "c.pdf", MD, 3, vec![], None).unwrap();
+        let s = st.set_book_exam(&b.id, "e1", true).unwrap();
+        assert_eq!(s.exam_ids, ["e1"]);
+        st.set_book_exam(&b.id, "e1", true).unwrap();
+        assert_eq!(st.load(&b.id).unwrap().exam_ids, ["e1"], "linking twice doesn't duplicate");
+        st.set_book_exam(&b.id, "e2", true).unwrap();
+        st.set_book_exam(&b.id, "e1", false).unwrap();
+        // A fresh store reads the same JSON.
+        let st2 = LibraryStore::new(&dir);
+        assert_eq!(st2.load(&b.id).unwrap().exam_ids, ["e2"]);
+        assert_eq!(st2.list()[0].exam_ids, ["e2"]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn search_scoped_prefers_linked_books_without_hiding_the_rest() {
+        let (st, dir) = store();
+        let a = st.import("De la materia", "a.pdf", MD, 3, vec![], None).unwrap();
+        let b = st.import("General", "b.pdf", MD, 3, vec![], None).unwrap();
+        st.set_book_exam(&a.id, "e1", true).unwrap();
+        let scoped = st.index().search_scoped("derivada", 10, Some("e1"));
+        assert_eq!(scoped[0].book_id, a.id, "the linked book outranks an identical unlinked one");
+        let (sa, sb) = (scoped.iter().find(|h| h.book_id == a.id).unwrap().score, scoped.iter().find(|h| h.book_id == b.id).unwrap().score);
+        assert!(sa > sb, "identical text but the linked book scores higher ({sa} > {sb})");
+        assert!(scoped.iter().any(|h| h.book_id == b.id), "unlinked books still appear");
+        let other = st.index().search_scoped("derivada", 10, Some("e2"));
+        let boosted = scoped.iter().find(|h| h.book_id == a.id).unwrap().score;
+        let plain_b = other.iter().find(|h| h.book_id == a.id).unwrap().score;
+        assert!((boosted / plain_b - 1.35).abs() < 1e-6, "the boost is exactly ×1.35 for linked books");
+        let plain = st.search("derivada", 10);
+        assert_eq!(plain.len(), scoped.len());
         std::fs::remove_dir_all(dir).ok();
     }
 }

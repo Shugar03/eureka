@@ -35,6 +35,7 @@ pub fn activity_label(tool: &str) -> &'static str {
         t if t == crate::research::TOOL => "Mandando a investigar en la web…",
         "library_search" => "Buscando en tu biblioteca…",
         "library_read" => "Leyendo un pasaje de tu biblioteca…",
+        "read_url" => "Leyendo el enlace…",
         "recall" => "Recordando lo que ya viste…",
         "make_cards" => "Armando tarjetas de repaso…",
         "propose_timetable" => "Armando tu horario…",
@@ -433,7 +434,7 @@ pub fn library_search(state: &AppState, s: &Session, args: &str) -> (String, ser
     }
     // `retry` in the meta: this result asked for a reformulation (AC-189).
     let first_try = !reformulated_this_turn(s);
-    let hits = index.search(&query, LIBRARY_HITS);
+    let hits = index.search_scoped(&query, LIBRARY_HITS, s.exam.as_ref().map(|e| e.exam_id.as_str()));
     if hits.is_empty() {
         let text = retry_hint(s, &format!("La biblioteca no tiene nada sobre «{query}»"), true).unwrap_or_default();
         return (text, serde_json::json!({ "kind": "library", "query": query, "refs": [], "retry": first_try }));
@@ -516,6 +517,33 @@ pub fn library_read(state: &AppState, s: &Session, args: &str) -> String {
         .join("\n");
     let note = if from > 0 { format!(" (desde la p. {}, donde está el fragmento)", wanted.unwrap_or_default()) } else { String::new() };
     format!("«{}» · {}{note}\n\n{}\n\n(Citá esta sección como [L{}].)", book.title, book.path(sec.id), clip(&body, SECTION_CHARS), r["n"])
+}
+
+/// H2: reads a pasted link (page or YouTube transcript) fully locally, with an
+/// optional save into the library (linked to the active subject). Errors come
+/// back as text for the teacher to explain; they never fail the turn.
+async fn read_url(state: &AppState, s: &Session, args: &str) -> (String, serde_json::Value) {
+    let a: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
+    let Some(url) = a["url"].as_str().map(str::trim).filter(|u| !u.is_empty()) else {
+        return ("error: read_url necesita {\"url\": \"https://…\"}".into(), serde_json::json!({ "kind": "read_url" }));
+    };
+    let save = a["save_to_library"].as_bool().unwrap_or(false);
+    let doc = match crate::web_ingest::fetch_url(url).await {
+        Ok(d) => d,
+        Err(e) => return (format!("error: no pude leer el enlace ({e}). Explicáselo al aprendiz en una frase y proponé otra forma (pegar el texto, subir el archivo)."), serde_json::json!({ "kind": "read_url", "url": url })),
+    };
+    let mut saved: Option<String> = None;
+    if save {
+        let exam_ids = s.exam.as_ref().map(|e| vec![e.exam_id.clone()]).unwrap_or_default();
+        match state.library.import_with_meta(&doc.title, &crate::web_ingest::file_name(&doc), &doc.markdown, 0, vec![], None, Some(doc.url.clone()), Some(doc.source_kind.clone()), exam_ids) {
+            Ok(b) => saved = Some(b.id),
+            Err(e) => return (format!("Leí «{}» pero no pude guardarlo en la biblioteca ({e}).\n\n{}", doc.title, clip(&doc.markdown, 8000)), serde_json::json!({ "kind": "read_url", "title": doc.title, "url": doc.url, "source_kind": doc.source_kind, "warning": doc.warning })),
+        }
+    }
+    let body = clip(&doc.markdown, 8000);
+    let text = format!("«{}» · {}\n\n{body}", doc.title, doc.url);
+    let meta = serde_json::json!({ "kind": "read_url", "title": doc.title, "url": doc.url, "source_kind": doc.source_kind, "saved_book_id": saved, "warning": doc.warning });
+    (text, meta)
 }
 
 /// AC-169: writes finished research into the session, exactly once. From the
@@ -688,9 +716,16 @@ async fn run_steps(state: &AppState, session_id: &str, ch: &Channel<AgentEvent>,
             block.push_str(&crate::folders::state_section(&shared));
         }
         block.push_str(&arrived_folder_changes(&mut s));
-        let books = state.library.index().titles();
+        let books = state.library.list();
         if !books.is_empty() {
-            let shown: Vec<String> = books.iter().take(8).map(|t| format!("- «{t}»")).collect();
+            // The subject's own sources first, marked so the teacher cites them before anything else.
+            let eid = s.exam.as_ref().map(|e| e.exam_id.as_str());
+            let linked = |b: &crate::library::BookSummary| eid.is_some_and(|e| b.exam_ids.iter().any(|x| x == e));
+            let mut first: Vec<&crate::library::BookSummary> = books.iter().filter(|b| linked(b)).collect();
+            let mut rest: Vec<&crate::library::BookSummary> = books.iter().filter(|b| !linked(b)).collect();
+            first.sort_by(|a, b| a.title.cmp(&b.title));
+            rest.sort_by(|a, b| a.title.cmp(&b.title));
+            let shown: Vec<String> = first.iter().chain(&rest).take(8).map(|b| if linked(b) { format!("- «{}» (fuente de esta materia)", b.title) } else { format!("- «{}»", b.title) }).collect();
             let more = if books.len() > 8 { format!("\n- …y {} más", books.len() - 8) } else { String::new() };
             block.push_str(&format!("\n## Biblioteca del aprendiz\n{}{more}\nBuscá ahí con `library_search` antes que en la web, y citá con [L…].\n", shown.join("\n")));
         }
@@ -859,6 +894,12 @@ async fn run_steps(state: &AppState, session_id: &str, ch: &Channel<AgentEvent>,
             if call.function.name == "library_read" {
                 let r = library_read(state, &s, &call.function.arguments);
                 s.messages.push(Msg::tool(&call.id, r, None));
+                continue;
+            }
+            // H2: reading a link is IO (HTTP), so it lives here, not in tools::apply.
+            if call.function.name == "read_url" {
+                let (r, meta) = read_url(state, &s, &call.function.arguments).await;
+                s.messages.push(Msg::tool(&call.id, r, Some(meta)));
                 continue;
             }
             if call.function.name == "recall" {
